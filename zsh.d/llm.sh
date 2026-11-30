@@ -44,3 +44,35 @@ function gpt() {
 }
 
 alias gptdoc="cat <<'EOF' | gpt "
+
+if which pi-bolt &> /dev/null; then
+	alias pi="pi-bolt"
+fi
+
+# Work machines: Pi on AWS Bedrock, using whichever profile this machine has.
+#   bedrock-cert   - cert auth via `things bedrock enroll` (~/.aws/config)
+#   claude-bedrock - static key from `things bedrock rotate` (~/.aws/credentials)
+# No matching profile (non-work machine) -> no alias.
+_pi_bedrock() {
+	local aws_profile="$1"
+	local model="${PI_BEDROCK_MODEL:-global.bedrock.sol6.1}"
+	shift
+	AWS_PROFILE="$aws_profile" AWS_REGION=us-east-1 \
+		PI_PLAN_MODE_PLAN_PROVIDER=amazon-bedrock \
+		PI_PLAN_MODE_PLAN_MODEL="$model" \
+		PI_PLAN_MODE_PLAN_THINKING=high \
+		PI_PLAN_MODE_EXEC_PROVIDER=amazon-bedrock \
+		PI_PLAN_MODE_EXEC_MODEL="$model" \
+		PI_PLAN_MODE_EXEC_THINKING=high \
+		pi --model "amazon-bedrock/$model" --thinking high "$@"
+}
+_pi_bedrock_profile=""
+if grep -qs '^\[profile bedrock-cert\]' ~/.aws/config; then
+	_pi_bedrock_profile=bedrock-cert
+elif grep -qs '^\[claude-bedrock\]' ~/.aws/credentials; then
+	_pi_bedrock_profile=claude-bedrock
+fi
+if [ -n "$_pi_bedrock_profile" ]; then
+	alias pi-bedrock="_pi_bedrock $_pi_bedrock_profile"
+fi
+unset _pi_bedrock_profile

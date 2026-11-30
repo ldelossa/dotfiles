@@ -1,12 +1,22 @@
 {
   "$schema": "https://pi.dev/schemas/settings.schema.json",
-  "lastChangelogVersion": "1.6.0",
+  "lastChangelogVersion": "1.7.0",
   "theme": "system",
   "quietStartup": "header",
   "treeFilterMode": "no-tools",
   "defaultThinkingLevel": "high",
   "defaultProvider": "openai-codex",
-  "defaultModel": "gpt-6.1-sol",
+  "defaultModel": "gpt-6.2-sol",
+  "cacheWarming": "idle",
+  "notices": {
+    "cacheMisses": true,
+    "cacheWarming": true,
+    "compactionCosts": true,
+    "reasoningDrops": true
+  },
+  "piBolt": {
+    "autoUpdate": true
+  },
   "defaultTools": [
     "+codemode"
   ],
@@ -27,7 +37,7 @@
     "plan": {
       "model": {
         "provider": "openai-codex",
-        "id": "gpt-6.1-sol"
+        "id": "gpt-6.2-sol"
       },
       "thinking": "xhigh"
     },
@@ -36,7 +46,7 @@
         "provider": "deepseek",
         "id": "deepseek-v4-pro"
       },
-      "thinking": "xhigh"
+      "thinking": "high"
     }
   },
   "extensionChangelogVersions": {
