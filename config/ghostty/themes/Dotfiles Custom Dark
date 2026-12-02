@@ -1,0 +1,23 @@
+# Existing custom palette from kitty/themes/dark-theme.conf.
+background = #22272e
+foreground = #E4E4E4
+cursor-color = #87AFD7
+cursor-text = #1F1F1F
+selection-background = #87AFD7
+selection-foreground = #1F1F1F
+palette = 0=#5E5C64
+palette = 1=#CF6A4C
+palette = 2=#87AF87
+palette = 3=#D7934F
+palette = 4=#87AFD7
+palette = 5=#988ACF
+palette = 6=#4DC5C6
+palette = 7=#949494
+palette = 8=#5E5C64
+palette = 9=#CF6A4C
+palette = 10=#87AF87
+palette = 11=#756643
+palette = 12=#87AFD7
+palette = 13=#806CCF
+palette = 14=#268889
+palette = 15=#FFFFFF

@@ -51,6 +51,7 @@ Output only plain text without any markdown formatting."
 # shell environment configurations
 source ~/zsh.d/env.sh
 source ~/zsh.d/zsh.sh
+source ~/zsh.d/theme.sh
 source ~/zsh.d/alias.sh
 source ~/zsh.d/docker.sh
 source ~/zsh.d/fzf.sh

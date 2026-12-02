@@ -1,14 +1,3 @@
-# set pure prompt custom colors
-zmodload zsh/nearcolor
-zstyle :prompt:pure:path color 031
-zstyle :prompt:pure:prompt:success color 028
-zstyle :prompt:pure:prompt:failure color 131
-zstyle :prompt:pure:git:branch color 028
-zstyle :prompt:pure:git:arrow color 031
-zstyle :prompt:pure:git:stash color 031
-zstyle :prompt:pure:git:dirty color 031
-zstyle :prompt:pure:git:stash color 031
-
 PURE_PROMPT_SYMBOL="[%D{%I:%M:%S%p}] ▶"
 PURE_PROMPT_VICMD_SYMBOL="[%D{%I:%M:%S%p}] "
 
@@ -34,6 +23,9 @@ autoload -Uz compinit
 
 # source slimzsh
 source "$HOME/.slimzsh/slim.zsh"
+
+# Apply palette roles after Pure and syntax highlighting have initialized.
+source "${${(%):-%N}:A:h}/palette.sh"
 
 # bash completion support
 autoload -U +X bashcompinit && bashcompinit

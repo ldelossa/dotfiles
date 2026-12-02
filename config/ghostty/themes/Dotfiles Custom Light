@@ -1,0 +1,23 @@
+# Existing custom palette from kitty/themes/light-theme.conf.
+background = #f0f0f0
+foreground = #262626
+cursor-color = #437790
+cursor-text = #B9BAB5
+selection-background = #437790
+selection-foreground = #ffffff
+palette = 0=#262626
+palette = 1=#AF5F5F
+palette = 2=#497964
+palette = 3=#756643
+palette = 4=#437790
+palette = 5=#806CCF
+palette = 6=#268889
+palette = 7=#262626
+palette = 8=#484848
+palette = 9=#AF5F5F
+palette = 10=#497964
+palette = 11=#c6823e
+palette = 12=#437790
+palette = 13=#988ACF
+palette = 14=#24a0a0
+palette = 15=#555555

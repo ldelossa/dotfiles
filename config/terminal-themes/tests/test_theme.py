@@ -1,0 +1,236 @@
+import contextlib
+import importlib.util
+import io
+import json
+import os
+from pathlib import Path
+import tempfile
+import unittest
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[1]
+spec = importlib.util.spec_from_file_location("dotfiles_theme", ROOT / "theme.py")
+theme = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(theme)
+
+
+class ThemeTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.home = Path(self.temp.name)
+        self.config = self.home / "xdg-config"
+        self.state = self.home / "xdg-state"
+        self.env = mock.patch.dict(os.environ, {
+            "HOME": str(self.home), "XDG_CONFIG_HOME": str(self.config),
+            "XDG_STATE_HOME": str(self.state), "SSH_CONNECTION": "", "SSH_TTY": "",
+            "GHOSTTY_RESOURCES_DIR": "",
+        })
+        self.env.start()
+        self.addCleanup(self.env.stop)
+        self.themes, self.lookup = theme.load_catalog()
+
+    def run_cli(self, *args):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            status = theme.main(list(args))
+        return status, out.getvalue(), err.getvalue()
+
+    def configure_adapters(self):
+        wezterm = self.config / "wezterm/wezterm.lua"
+        wezterm.parent.mkdir(parents=True)
+        wezterm.write_text("local terminal_theme = require 'terminal_theme'\nreturn {}\n")
+        (wezterm.parent / "terminal_theme.lua").write_text("return {}\n")
+        ghostty = self.config / "ghostty/config"
+        ghostty.parent.mkdir(parents=True)
+        ghostty.write_text(f"font-size = 12\n{theme.GHOSTTY_INCLUDE}\n")
+        return wezterm, ghostty
+
+    def test_catalog_has_23_choices_and_all_foxes(self):
+        self.assertEqual(len(self.themes), 23)
+        for name in ("nightfox", "dayfox", "dawnfox", "duskfox", "nordfox", "terafox", "carbonfox"):
+            self.assertEqual(self.lookup[name]["id"], name)
+        self.assertEqual(self.lookup["catppuccin"]["id"], "catppuccin-mocha")
+        self.assertEqual(self.lookup["custom"]["id"], "custom-dark")
+
+    def test_list_and_completion_do_not_write(self):
+        status, out, err = self.run_cli("list")
+        self.assertEqual((status, err), (0, ""))
+        self.assertIn("carbonfox", out)
+        self.assertIn("alias: custom", out)
+        status, out, _ = self.run_cli("_complete")
+        self.assertEqual(status, 0)
+        self.assertIn("dayfox:Dayfox (light)", out)
+        self.assertFalse(self.state.exists())
+        self.assertFalse(self.config.exists())
+
+    def test_no_selection_preserves_defaults(self):
+        for args in ([], ["current"]):
+            status, out, err = self.run_cli(*args)
+            self.assertEqual((status, err), (0, ""))
+            self.assertIn("No saved selection", out)
+        self.assertFalse(self.state.exists())
+
+    def test_unknown_and_path_traversal_ids_do_not_write(self):
+        for bad in ("missing", "../nord", "nord\ntheme = bad", "/tmp/nord"):
+            status, _, err = self.run_cli("set", bad)
+            self.assertEqual(status, 1)
+            self.assertIn("Unknown theme", err)
+        self.assertFalse(self.state.exists())
+        self.assertFalse(self.config.exists())
+
+    def test_alias_saved_canonically_without_creating_adapters(self):
+        status, out, err = self.run_cli("set", "catppuccin")
+        self.assertEqual((status, err), (0, ""))
+        self.assertEqual(theme.state_path().read_text(), "catppuccin-mocha\n")
+        self.assertIn("no terminal was changed", out)
+        self.assertFalse(self.config.exists())
+        self.assertEqual(self.run_cli("current")[0], 0)
+
+    def test_managed_adapters_update_only_include_state_and_timestamp(self):
+        wezterm, ghostty = self.configure_adapters()
+        before = (wezterm.read_bytes(), ghostty.read_bytes())
+        os.utime(wezterm, ns=(1_000_000, 1_000_000))
+        status, out, err = self.run_cli("set", "carbonfox")
+        self.assertEqual((status, err), (0, ""))
+        self.assertEqual((wezterm.read_bytes(), ghostty.read_bytes()), before)
+        self.assertGreater(wezterm.stat().st_mtime_ns, 1_000_000)
+        self.assertIn("theme = Carbonfox\n", (ghostty.parent / "current-theme.conf").read_text())
+        self.assertIn("reload requested", out)
+        self.assertIn("Reload Config", out)
+
+    def test_all_catalog_choices_write_expected_ghostty_names(self):
+        _, config = self.configure_adapters()
+        custom = config.parent / "themes"
+        custom.mkdir()
+        for entry in self.themes:
+            if entry.get("custom"):
+                (custom / entry["ghostty"]).write_text("background = #22272e\n")
+            with self.subTest(entry=entry["id"]):
+                status, _, err = self.run_cli("set", entry["id"])
+                self.assertEqual((status, err), (0, ""))
+                self.assertEqual(theme.state_path().read_text(), entry["id"] + "\n")
+                self.assertIn(f"theme = {entry['ghostty']}\n", (config.parent / "current-theme.conf").read_text())
+
+    def test_repeated_selection_keeps_state_and_include_inodes(self):
+        _, ghostty = self.configure_adapters()
+        self.assertEqual(self.run_cli("set", "nord")[0], 0)
+        include = ghostty.parent / "current-theme.conf"
+        before = (theme.state_path().stat().st_ino, include.stat().st_ino)
+        self.assertEqual(self.run_cli("set", "nord")[0], 0)
+        self.assertEqual((theme.state_path().stat().st_ino, include.stat().st_ino), before)
+
+    def test_atomic_state_replacement_notifies_existing_wezterm_config(self):
+        wezterm, _ = self.configure_adapters()
+        self.assertEqual(self.run_cli("set", "nord")[0], 0)
+        inode = theme.state_path().stat().st_ino
+        os.utime(wezterm, ns=(1_000_000, 1_000_000))
+        self.assertEqual(self.run_cli("set", "carbonfox")[0], 0)
+        self.assertNotEqual(theme.state_path().stat().st_ino, inode)
+        self.assertGreater(wezterm.stat().st_mtime_ns, 1_000_000)
+        self.assertEqual(theme.state_path().read_text(), "carbonfox\n")
+
+    def test_unmanaged_ghostty_config_is_not_changed(self):
+        config = self.config / "ghostty/config"
+        config.parent.mkdir(parents=True)
+        config.write_text("theme = Dracula\n")
+        self.assertEqual(self.run_cli("set", "nord")[0], 0)
+        self.assertEqual(config.read_text(), "theme = Dracula\n")
+        self.assertFalse((config.parent / "current-theme.conf").exists())
+
+    def test_missing_custom_file_fails_before_state_changes(self):
+        self.configure_adapters()
+        status, _, err = self.run_cli("set", "custom-dark")
+        self.assertEqual(status, 1)
+        self.assertIn("Custom Ghostty palette is missing", err)
+        self.assertFalse(self.state.exists())
+
+    def test_ssh_is_explicitly_local(self):
+        with mock.patch.dict(os.environ, {"SSH_CONNECTION": "host 1000 node 22", "TERM_PROGRAM": "WezTerm"}):
+            status, out, _ = self.run_cli("set", "nord")
+        self.assertEqual(status, 0)
+        self.assertIn("not the host terminal", out)
+        self.assertFalse(self.config.exists())
+
+    def test_corrupt_state_has_clear_error_and_can_be_repaired(self):
+        theme.state_path().parent.mkdir(parents=True)
+        theme.state_path().write_text("not-a-palette\n")
+        status, _, err = self.run_cli("current")
+        self.assertEqual(status, 1)
+        self.assertIn("Invalid saved selection", err)
+        self.assertEqual(self.run_cli("set", "nord")[0], 0)
+        self.assertEqual(theme.state_path().read_text(), "nord\n")
+
+    def test_state_write_failure_restores_existing_ghostty_include(self):
+        _, ghostty = self.configure_adapters()
+        self.run_cli("set", "nord")
+        include = ghostty.parent / "current-theme.conf"
+        before = include.read_bytes()
+        real_write = theme.atomic_write
+        def fail_state(path, content):
+            if path == theme.state_path():
+                raise PermissionError("state is read-only")
+            real_write(path, content)
+        with mock.patch.object(theme, "atomic_write", side_effect=fail_state):
+            status, _, err = self.run_cli("set", "dracula")
+        self.assertEqual(status, 1)
+        self.assertIn("state is read-only", err)
+        self.assertEqual(include.read_bytes(), before)
+        self.assertEqual(theme.state_path().read_text(), "nord\n")
+
+    def test_initial_state_failure_removes_new_ghostty_include(self):
+        _, ghostty = self.configure_adapters()
+        real_write = theme.atomic_write
+        def fail_state(path, content):
+            if path == theme.state_path():
+                raise PermissionError("no state writes")
+            real_write(path, content)
+        with mock.patch.object(theme, "atomic_write", side_effect=fail_state):
+            self.assertEqual(self.run_cli("set", "nord")[0], 1)
+        self.assertFalse((ghostty.parent / "current-theme.conf").exists())
+        self.assertFalse(theme.state_path().exists())
+
+    def test_ghostty_write_failure_leaves_previous_state(self):
+        self.configure_adapters()
+        self.run_cli("set", "nord")
+        with mock.patch.object(theme, "atomic_write", side_effect=PermissionError("read-only include")):
+            status, _, err = self.run_cli("set", "dracula")
+        self.assertEqual(status, 1)
+        self.assertIn("read-only include", err)
+        self.assertEqual(theme.state_path().read_text(), "nord\n")
+
+    def test_reload_failure_reports_saved_but_not_reloaded(self):
+        self.configure_adapters()
+        with mock.patch.object(theme.os, "utime", side_effect=PermissionError("cannot touch")):
+            status, out, err = self.run_cli("set", "nord")
+        self.assertEqual(status, 1)
+        self.assertIn("Saved: nord", out)
+        self.assertIn("reload could not be requested", err)
+        self.assertEqual(theme.state_path().read_text(), "nord\n")
+
+    def test_managed_include_symlink_is_refused(self):
+        _, ghostty = self.configure_adapters()
+        target = self.home / "untouched"
+        target.write_text("unchanged")
+        (ghostty.parent / "current-theme.conf").symlink_to(target)
+        self.assertEqual(self.run_cli("set", "nord")[0], 1)
+        self.assertEqual(target.read_text(), "unchanged")
+        self.assertFalse(theme.state_path().exists())
+
+    def test_duplicate_alias_and_unsafe_theme_names_are_rejected(self):
+        for changes in ({"aliases": ["nord"]}, {"ghostty": "../Nord"}, {"ghostty": "Nord\nfont-size = 72"}):
+            data = json.loads((ROOT / "catalog.json").read_text())
+            data["themes"][0].update(changes)
+            bad = self.home / "bad.json"
+            bad.write_text(json.dumps(data))
+            with self.assertRaises(theme.ThemeError):
+                theme.load_catalog(bad)
+
+    def test_xdg_fallbacks_use_home_without_writes(self):
+        with mock.patch.dict(os.environ, {"XDG_STATE_HOME": "", "XDG_CONFIG_HOME": ""}):
+            self.assertEqual(theme.config_home(), self.home / ".config")
+            self.assertEqual(theme.state_path(), self.home / ".local/state/terminal-themes/current")
+
+
+if __name__ == "__main__":
+    unittest.main()

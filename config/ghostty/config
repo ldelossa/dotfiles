@@ -7,6 +7,9 @@
 window-theme = system
 macos-titlebar-style = tabs
 
+# Managed by theme set. Optional until a palette is selected.
+config-file = ?current-theme.conf
+
 window-padding-x = 4
 window-padding-y = 4
 

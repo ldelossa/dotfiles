@@ -120,8 +120,8 @@ local function tab_colors_for_appearance(appearance)
 	end
 end
 
-local function tab_bar_config_for_appearance(appearance)
-	local tab = tab_colors_for_appearance(appearance)
+local function tab_bar_config_for_appearance(appearance, palette)
+	local tab = palette or tab_colors_for_appearance(appearance)
 
 	return {
 		background = tab.bar_bg,
@@ -150,8 +150,8 @@ local function tab_bar_config_for_appearance(appearance)
 	}
 end
 
-local function window_frame_for_appearance(appearance)
-	local tab = tab_colors_for_appearance(appearance)
+local function window_frame_for_appearance(appearance, palette)
+	local tab = palette or tab_colors_for_appearance(appearance)
 
 	return {
 		font = wezterm.font { family = 'FiraMono Nerd Font Mono', weight = 'Medium' },
@@ -190,9 +190,18 @@ end
 local appearance = wezterm.gui and wezterm.gui.get_appearance() or 'Dark'
 local ssh_auth_sock = ssh_auth_sock_from_agent_file()
 
-config.color_scheme = scheme_for_appearance(appearance)
-config.colors.tab_bar = tab_bar_config_for_appearance(appearance)
-config.window_frame = window_frame_for_appearance(appearance)
+-- An explicit shared selection wins over OS appearance. With no selection,
+-- keep the original custom dark/light behavior and chrome unchanged.
+local selected_theme = require('terminal_theme').resolve(config.color_schemes)
+local selected_tabs = selected_theme and selected_theme.tab
+config.color_scheme = selected_theme and selected_theme.scheme or scheme_for_appearance(appearance)
+config.colors.tab_bar = tab_bar_config_for_appearance(appearance, selected_tabs)
+config.window_frame = window_frame_for_appearance(appearance, selected_tabs)
+if selected_theme then
+	for key, value in pairs(selected_theme.colors) do
+		config.colors[key] = value
+	end
+end
 if ssh_auth_sock then
 	config.default_ssh_auth_sock = ssh_auth_sock
 end
