@@ -8,6 +8,8 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
+import subprocess
 import sys
 import tempfile
 
@@ -118,19 +120,20 @@ def adapters():
     return enabled_wezterm, ghostty / "current-theme.conf" if enabled_ghostty else None
 
 
+def ghostty_theme_roots():
+    yield config_home() / "ghostty/themes"
+    if os.environ.get("GHOSTTY_RESOURCES_DIR"):
+        yield Path(os.environ["GHOSTTY_RESOURCES_DIR"]) / "themes"
+    yield Path("/Applications/Ghostty.app/Contents/Resources/ghostty/themes")
+    yield Path("/opt/homebrew/share/ghostty/themes")
+    yield Path("/usr/local/share/ghostty/themes")
+    yield Path("/usr/share/ghostty/themes")
+
+
 def validate_ghostty(theme):
     """Validate against installed resources when available, including custom files."""
     user_themes = config_home() / "ghostty/themes"
-    resource_roots = [user_themes]
-    if os.environ.get("GHOSTTY_RESOURCES_DIR"):
-        resource_roots.append(Path(os.environ["GHOSTTY_RESOURCES_DIR"]) / "themes")
-    resource_roots += [
-        Path("/Applications/Ghostty.app/Contents/Resources/ghostty/themes"),
-        Path("/opt/homebrew/share/ghostty/themes"),
-        Path("/usr/local/share/ghostty/themes"),
-        Path("/usr/share/ghostty/themes"),
-    ]
-    installed_roots = [p for p in resource_roots if p.is_dir()]
+    installed_roots = [p for p in ghostty_theme_roots() if p.is_dir()]
     if theme.get("custom"):
         if not (user_themes / theme["ghostty"]).is_file():
             raise ThemeError(f"Custom Ghostty palette is missing: {user_themes / theme['ghostty']}")
@@ -139,6 +142,63 @@ def validate_ghostty(theme):
     elif any(p != user_themes for p in installed_roots):
         raise ThemeError(f"Ghostty theme {theme['ghostty']!r} is not installed; update its theme resources")
     # A config-only/headless machine need not have Ghostty installed.
+
+
+def rex_palette(theme):
+    for root in (*ghostty_theme_roots(), Path("/Applications/Macuake.app/Contents/Resources/ghostty/themes")):
+        path = root / theme["ghostty"]
+        if path.is_file():
+            return path.resolve()
+    if theme["id"] == "everforest":
+        return ROOT / "rex-palettes/Everforest Dark Medium"
+    raise ThemeError(f"no Ghostty theme file found for {theme['ghostty']!r}")
+
+
+def apply_rex_theme(theme):
+    """Apply only to one local macOS app using this checkout's managed config."""
+    managed = ROOT.parent / "rex/init.lua"
+    local = config_home() / "rex/init.lua"
+    if sys.platform != "darwin" or not local.is_file() or local.resolve() != managed.resolve():
+        return False
+    binary = shutil.which("rex")
+    if not binary:
+        print("Rex: CLI not installed; skipped.")
+        return False
+
+    # A shell inside Rex can inherit another server's address and pane ID.
+    env = {key: value for key, value in os.environ.items() if not key.startswith("REX_")}
+    command = [binary, "--autostart=false", "--timeout=3s"]
+
+    def run(*args):
+        try:
+            return subprocess.run([*command, *args], env=env, text=True,
+                                  capture_output=True, timeout=5)
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            raise ThemeError(f"Rex CLI did not complete: {exc}") from exc
+
+    result = run("client", "ls", "--json")
+    if result.returncode:
+        print("Rex: could not list local clients; skipped.")
+        return False
+    try:
+        app_ids = [client["client_id"] for client in json.loads(result.stdout)["clients"]
+                   if client.get("connection_state") == "connected"
+                   and (client.get("info") or {}).get("kind") == "app"
+                   and (client.get("info") or {}).get("platform") == "macos"
+                   and (client.get("principal") or {}).get("kind") == "peer"]
+    except (ValueError, KeyError, TypeError, AttributeError) as exc:
+        raise ThemeError("unrecognized Rex client list") from exc
+    if len(app_ids) != 1:
+        reason = "no local app connected" if not app_ids else "multiple local apps connected"
+        print(f"Rex: {reason}; skipped.")
+        return False
+
+    path = rex_palette(theme)
+    result = run("-C", app_ids[0], "do", "client.theme.import", f"path={path}")
+    if result.returncode:
+        raise ThemeError(result.stderr.strip() or result.stdout.strip() or "theme import failed")
+    print(f"Rex: imported and selected {theme['name']}.")
+    return True
 
 
 def select_theme(theme):
@@ -174,8 +234,18 @@ def select_theme(theme):
                 except (OSError, ThemeError) as rollback:
                     raise ThemeError(f"Selection failed: {exc}; Ghostty rollback also failed: {rollback}") from exc
             raise
-    print(f"Saved: {theme['id']} ({theme['name']}, {theme['mode']})")
-    reload_failed = False
+
+        print(f"Saved: {theme['id']} ({theme['name']}, {theme['mode']})")
+        reload_failed = False
+        # Apply the live palette under the same lock to preserve selection order.
+        # A client failure cannot undo the already-saved shared state.
+        try:
+            rex_applied = apply_rex_theme(theme)
+        except ThemeError as exc:
+            print(f"Rex: selection saved, but palette could not be applied: {exc}", file=sys.stderr)
+            rex_applied = False
+            reload_failed = True
+
     if wezterm:
         try:
             # The main config is always watched. Touching it handles both the
@@ -193,7 +263,7 @@ def select_theme(theme):
         print("Macuake/Ghostty: configuration updated; use Settings > Terminal Appearance > Reload Config.")
     else:
         print("Macuake/Ghostty: no local managed configuration; skipped.")
-    if not wezterm and not ghostty:
+    if not wezterm and not ghostty and not rex_applied:
         print("Saved locally only; no terminal was changed. Palette-following Zsh needs no per-theme switch.")
     if os.environ.get("SSH_CONNECTION") or os.environ.get("SSH_TTY"):
         print("SSH: this selection affects this machine only, not the host terminal. Run theme on the host to change its palette.")
@@ -206,7 +276,7 @@ def main(argv=None):
     sub = parser.add_subparsers(dest="action")
     sub.add_parser("list", help="List curated palettes and aliases")
     sub.add_parser("current", help="Show the saved selection, not unverified live colors")
-    setter = sub.add_parser("set", help="Save a palette for local WezTerm and Ghostty configurations")
+    setter = sub.add_parser("set", help="Save a palette for local WezTerm, Ghostty and Rex configurations")
     setter.add_argument("id", help="Palette ID or alias from theme list")
     args = parser.parse_args([] if completion else argv)
     try:

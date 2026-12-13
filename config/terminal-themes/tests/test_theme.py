@@ -4,6 +4,7 @@ import io
 import json
 import os
 from pathlib import Path
+import subprocess
 import tempfile
 import unittest
 from unittest import mock
@@ -45,6 +46,87 @@ class ThemeTests(unittest.TestCase):
         ghostty.parent.mkdir(parents=True)
         ghostty.write_text(f"font-size = 12\n{theme.GHOSTTY_INCLUDE}\n")
         return wezterm, ghostty
+
+    def configure_rex(self):
+        (self.config / "rex").mkdir(parents=True)
+        (self.config / "rex/init.lua").symlink_to(ROOT.parent / "rex/init.lua")
+        for patch in (mock.patch.object(theme.sys, "platform", "darwin"),
+                      mock.patch.object(theme.shutil, "which", return_value="/bin/rex")):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def rex_client_list(self, *principals):
+        return subprocess.CompletedProcess([], 0, stdout=json.dumps({"clients": [
+            {"client_id": f"client:{i}", "info": {"kind": "app", "platform": "macos"},
+             "connection_state": "connected", "principal": {"kind": principal}}
+            for i, principal in enumerate(principals)
+        ]}))
+
+    def test_rex_import_targets_only_local_app_with_absolute_palette_path(self):
+        self.configure_rex()
+        palette = self.config / "ghostty/themes/Nord"
+        palette.parent.mkdir(parents=True)
+        palette.write_text("background = #2e3440\n")
+        with mock.patch.dict(os.environ, {"REX_SERVER": "remote", "REX_CLIENT": "other", "REX_BLOCK": "pane"}), \
+             mock.patch.object(theme.subprocess, "run", side_effect=[
+                 self.rex_client_list("remote", "peer"), subprocess.CompletedProcess([], 0),
+             ]) as run:
+            status, out, err = self.run_cli("set", "nord")
+        self.assertEqual((status, err), (0, ""))
+        self.assertIn("Rex: imported and selected Nord.", out)
+        self.assertNotIn("no terminal was changed", out)
+        self.assertEqual(theme.state_path().read_text(), "nord\n")
+        commands = [call.args[0] for call in run.call_args_list]
+        base = ["/bin/rex", "--autostart=false", "--timeout=3s"]
+        self.assertEqual(commands, [base + ["client", "ls", "--json"],
+                                    base + ["-C", "client:1", "do", "client.theme.import", f"path={palette.resolve()}"]])
+        for call in run.call_args_list:
+            self.assertFalse(any(key.startswith("REX_") for key in call.kwargs["env"]))
+
+    def test_rex_skips_unmanaged_config_and_ambiguous_or_missing_app(self):
+        self.configure_rex()
+        link = self.config / "rex/init.lua"
+        link.unlink()
+        link.write_text("-- local, unmanaged\n")
+        with mock.patch.object(theme.subprocess, "run") as run:
+            self.assertEqual(self.run_cli("set", "nord")[0], 0)
+            run.assert_not_called()
+        link.unlink()
+        link.symlink_to(ROOT.parent / "rex/init.lua")
+        for principals, message in (((), "no local app"), (("peer", "peer"), "multiple local apps")):
+            with self.subTest(principals=principals), \
+                 mock.patch.object(theme.subprocess, "run", return_value=self.rex_client_list(*principals)) as run:
+                status, out, err = self.run_cli("set", "nord")
+                self.assertEqual((status, err), (0, ""))
+                self.assertIn(message, out)
+                self.assertEqual(run.call_count, 1)
+
+    def test_rex_import_refusal_keeps_saved_selection_and_other_adapters(self):
+        self.configure_rex()
+        wezterm, ghostty = self.configure_adapters()
+        os.utime(wezterm, ns=(1_000_000, 1_000_000))
+        with mock.patch.object(theme, "rex_palette", return_value=Path("/palettes/Dracula")), \
+             mock.patch.object(theme.subprocess, "run", side_effect=[
+                 self.rex_client_list("peer"), subprocess.CompletedProcess([], 1, stderr="Remote Control is off"),
+             ]):
+            status, out, err = self.run_cli("set", "dracula")
+        self.assertEqual(status, 1)
+        self.assertIn("Rex: selection saved", err)
+        self.assertIn("Remote Control is off", err)
+        self.assertIn("WezTerm: configuration reload requested", out)
+        self.assertGreater(wezterm.stat().st_mtime_ns, 1_000_000)
+        self.assertEqual(theme.state_path().read_text(), "dracula\n")
+        self.assertIn("theme = Dracula\n", (ghostty.parent / "current-theme.conf").read_text())
+
+    def test_rex_everforest_has_verified_medium_fallback(self):
+        palette = ROOT / "rex-palettes/Everforest Dark Medium"
+        with mock.patch.object(theme, "ghostty_theme_roots", return_value=iter(())), \
+             mock.patch.object(Path, "is_file", return_value=False):
+            self.assertEqual(theme.rex_palette(self.lookup["everforest"]), palette)
+            with self.assertRaisesRegex(theme.ThemeError, "no Ghostty theme file found"):
+                theme.rex_palette(self.lookup["everforest-light"])
+        self.assertIn("background = #2d353b\n", palette.read_text())
+        self.assertEqual(sum(line.startswith("palette = ") for line in palette.read_text().splitlines()), 16)
 
     def test_catalog_has_23_choices_and_all_foxes(self):
         self.assertEqual(len(self.themes), 23)

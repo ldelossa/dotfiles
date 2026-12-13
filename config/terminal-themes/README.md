@@ -1,6 +1,6 @@
 # Terminal themes
 
-A shared, machine-local palette selector for WezTerm and Ghostty embedded in Macuake.
+A shared, machine-local palette selector for WezTerm, Ghostty embedded in Macuake, and Rex on macOS.
 Pure and fast-syntax-highlighting use the terminal's palette, so local and SSH shells follow its colors without separate named shell themes.
 
 ## Setup
@@ -52,8 +52,9 @@ No initial palette is selected by installation or by the test suite.
 1. Resolve the ID or alias against `catalog.json`.
 2. Update the dedicated Ghostty include when a managed local Ghostty config is present.
 3. Save the canonical ID in local user state.
-4. Request WezTerm's normal automatic config reload by updating its main config file's timestamp, without rewriting its contents.
-5. Explain that Macuake needs its existing reload control.
+4. Import and select the matching palette in a running local Rex app when the Rex adapter is available.
+5. Request WezTerm's normal automatic config reload by updating its main config file's timestamp, without rewriting its contents.
+6. Explain that Macuake needs its existing reload control.
 
 In Macuake, use **Settings > Terminal Appearance > Reload Config**.
 Existing shells and panes are preserved.
@@ -62,10 +63,22 @@ The command therefore distinguishes saved configuration, a WezTerm reload reques
 WezTerm's Lua integration also watches the selection and catalog files.
 The timestamp notification covers first selection and atomic replacement of the state file without depending on a watcher following a replaced inode.
 
-Both local terminal configs share one selection regardless of which terminal invokes the command.
-Their built-in ports of a family can differ slightly in exact RGB values.
+The local terminals share one selection regardless of which terminal invokes the command.
+Their ports of a palette family can differ slightly in exact RGB values.
 If a terminal's managed config is absent, that adapter is skipped rather than creating an unrelated config.
-If both are absent, the selection is saved locally only and the command explicitly reports that no terminal was changed.
+If no adapter applies the selection, it is saved locally only and the command reports that no terminal was changed.
+
+### Rex
+
+Link `config/rex` using the repository's normal config links, put `rex` on `PATH`, and enable **Remote Control** in the Rex app if you want `theme set` to switch its palette.
+The command looks for one running local macOS Rex app and does not launch the app or server, target remote clients, or change the Remote Control setting.
+If Rex is closed or live application fails, the shared selection is still saved.
+Repeat `theme set <id>` when Rex is running to apply it there.
+Rex manages its own light and dark appearance settings.
+
+Rex imports Ghostty palette files from the local config or installed Ghostty or Macuake resources.
+If `Everforest Dark Med` is missing, the Rex adapter uses the included Everforest Dark Medium palette exported from WezTerm.
+This fallback is only for Rex and does not change Ghostty's theme lookup.
 
 ### SSH
 
@@ -113,7 +126,8 @@ Macuake currently forces libghostty's dark appearance branch, but choosing an ex
 ## Files and state
 
 - `config/terminal-themes/catalog.json`: shared inventory and terminal-specific names.
-- `config/terminal-themes/theme.py`: Python standard-library selector.
+- `config/terminal-themes/theme.py`: Python standard-library selector and local Rex adapter.
+- `config/terminal-themes/rex-palettes/Everforest Dark Medium`: Rex-only fallback for Everforest Dark Medium.
 - `config/wezterm/terminal_theme.lua`: read-only WezTerm selection and palette-derived chrome.
 - `config/ghostty/config`: one optional `config-file = ?current-theme.conf` include.
 - `config/ghostty/themes/Dotfiles Custom Dark` and `Dotfiles Custom Light`: custom fallback palettes.
@@ -166,6 +180,7 @@ git diff --check
 
 Tests use temporary HOME/XDG directories for state-changing operations.
 They cover catalog validation, aliases, all Fox choices, state/permission errors, rollback, missing adapters, SSH behavior, shell completion, and palette-relative shell roles.
+The Rex adapter tests mock client discovery, remote-target exclusion, and import refusal, so they never change a running app.
 Headless integration tests exercise all 23 selections through the actual installed WezTerm and Ghostty CLIs when available.
 They are skipped with an explicit reason on machines without those binaries.
 The installed Pure and fast-syntax-highlighting integration is tested when Slimzsh is available, using an isolated cache that prevents secondary-theme downloads.

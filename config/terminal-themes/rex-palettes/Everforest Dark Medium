@@ -1,0 +1,21 @@
+# Rex fallback exported from WezTerm's Everforest Dark Medium (Gogh).
+background = #2d353b
+foreground = #d3c6aa
+cursor-color = #d3c6aa
+cursor-text = #2d353b
+palette = 0=#343f44
+palette = 1=#e67e80
+palette = 2=#a7c080
+palette = 3=#dbbc7f
+palette = 4=#7fbbb3
+palette = 5=#d699b6
+palette = 6=#83c092
+palette = 7=#d3c6aa
+palette = 8=#5c6a72
+palette = 9=#f85552
+palette = 10=#8da101
+palette = 11=#dfa000
+palette = 12=#3a94c5
+palette = 13=#df69ba
+palette = 14=#35a77c
+palette = 15=#dfddc8
