@@ -23,7 +23,7 @@
   "packages": [
     "npm:@trevonistrevon/pi-loop",
     "npm:pi-subagents",
-    "npm:pi-ask-user",
+    "git:github.com/edlsh/pi-ask-user@4181576a89fa1163f263961574d136c29e6d5155",
     "npm:pi-vim",
     "npm:pi-web-access",
     "npm:@aliou/pi-guardrails",

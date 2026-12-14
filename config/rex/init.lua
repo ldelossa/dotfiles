@@ -74,7 +74,3 @@ rex.bind("ctrl+alt+shift+n", "client.prompt.next")
 rex.bind("ctrl+alt+shift+k", "pane.move", { direction = "right" })
 rex.bind("ctrl+alt+shift+j", "pane.move", { direction = "down" })
 rex.bind("ctrl+[", "pane.send_key", { key = "esc" })
-
--- Experimental launch shortcuts (Rex only; not global)
-rex.bind("alt+shift+x", "client.window.new")
-rex.bind("alt+x", "session.new.on_host")

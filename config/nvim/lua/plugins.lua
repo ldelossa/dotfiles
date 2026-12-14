@@ -473,10 +473,11 @@ now(function()
 			pcall(vim.treesitter.start, ev.buf)
 			vim.wo[0][0].foldexpr = "v:lua.vim.treesitter.foldexpr()"
 			vim.wo[0][0].foldmethod = "expr"
-			if ev.match ~= "c" and ev.match ~= "cpp" then
+			-- The built-in Zig indenter handles unfinished enums and comments better.
+			if ev.match ~= "c" and ev.match ~= "cpp" and ev.match ~= "zig" then
 				vim.bo[ev.buf].indentexpr = "v:lua.require'nvim-treesitter'.indentexpr()"
 			end
-			end,
+		end,
 	})
 end)
 
