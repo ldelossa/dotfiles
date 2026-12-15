@@ -7,6 +7,11 @@ rex.set("resume.trust.pi-bolt", {
   dir = "~/git",
 })
 
+-- Resume a Neovim session after a Rex server restart.
+rex.set("resume.trust.nvim", {
+  command = { "nvim", "-S", rex.match.under("~/.local/share/nvim/sessions") },
+})
+
 -- Rex stores client preferences per app. Run this once on a fresh Mac from the command palette.
 rex.action{
   name = "dotfiles_apply_preferences",

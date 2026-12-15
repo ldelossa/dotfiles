@@ -78,3 +78,24 @@ vim.api.nvim_create_autocmd("FileType", {
 		vim.opt_local.spelllang = "en_us"
 	end,
 })
+
+-- Report sessions to Rex so it can resume Neovim after a restart (OSC 7577).
+local rex_osc7577_token = vim.env.OSC7577_TOKEN
+vim.env.OSC7577_TOKEN = nil
+
+vim.api.nvim_create_autocmd("SessionWritePost", {
+	callback = function()
+		if not rex_osc7577_token then
+			return
+		end
+		local argv = { "nvim", "-S", vim.v.this_session }
+		for i, arg in ipairs(argv) do
+			argv[i] = vim.base64.encode(arg)
+		end
+		-- The terminal sees Neovim's TUI (our parent), not this server process.
+		local body = ("pid=%d:time=%d:argv=%s"):format(
+			vim.uv.os_getppid(), os.time(), table.concat(argv, ","))
+		local mac = vim.fn.sha256(body .. ":" .. rex_osc7577_token)
+		io.stderr:write("\27]7577;", body, ":mac=", mac, "\27\\")
+	end,
+})
