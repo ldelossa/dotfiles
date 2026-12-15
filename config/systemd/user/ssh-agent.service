@@ -1,0 +1,11 @@
+[Unit]
+Description=OpenSSH agent
+Documentation=man:ssh-agent(1)
+
+[Service]
+Type=simple
+ExecStartPre=-/bin/rm -f %t/ssh-agent.sock
+ExecStart=/usr/bin/ssh-agent -D -a %t/ssh-agent.sock
+
+[Install]
+WantedBy=default.target
