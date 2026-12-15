@@ -9,7 +9,7 @@ rex.set("resume.trust.pi-bolt", {
 
 -- Resume a Neovim session after a Rex server restart.
 rex.set("resume.trust.nvim", {
-  command = { "nvim", "-S", rex.match.under("~/.local/share/nvim/sessions") },
+  command = { "nvim", "-c", "SessionRestore" },
 })
 
 -- Rex stores client preferences per app. Run this once on a fresh Mac from the command palette.
