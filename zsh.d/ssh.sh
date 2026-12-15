@@ -1,7 +1,8 @@
-# Use the systemd-managed ssh-agent. Never clobber an existing SSH_AUTH_SOCK
-# (e.g. one forwarded over `ssh -A`, or Rex's), so the host's keys can chain
-# forward to remotes.
-if [[ -z "${SSH_AUTH_SOCK:-}" ]]; then
+# Use the systemd-managed ssh-agent. Prefer an already-set agent (ssh -A or
+# Rex forwarding) when it actually has keys, but fall back to the systemd agent
+# when SSH_AUTH_SOCK is unset, dead, or empty. A dead forwarded socket is common
+# after a reboot.
+if ! ssh-add -l &>/dev/null; then
   export SSH_AUTH_SOCK="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/ssh-agent.sock"
 fi
 
