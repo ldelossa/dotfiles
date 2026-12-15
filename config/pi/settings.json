@@ -35,7 +35,8 @@
   "hideThinkingBlock": true,
   "pi-ide": {
     "revealFile": "ask",
-    "walkthroughNotes": "editor"
+    "walkthroughNotes": "editor",
+    "walkthroughPrefetch": 2
   },
   "piPlanMode": {
     "plan": {
