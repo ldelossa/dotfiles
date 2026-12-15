@@ -25,12 +25,20 @@ end
 -- record stays fresh for the next restart.
 vim.api.nvim_create_autocmd({ "VimEnter", "SessionLoadPost" }, { callback = emit })
 
--- Periodically save the session (via auto-session) so a crash doesn't leave a
--- stale resume point.
+local function save_session()
+  pcall(vim.cmd, "silent SessionSave")
+end
+
+-- Save the session on every buffer write, so the resume point tracks the
+-- latest state immediately instead of waiting for the periodic fallback.
+vim.api.nvim_create_autocmd("BufWritePost", { callback = save_session })
+
+-- Also save periodically as a fallback for changes that don't write a buffer,
+-- such as opening new buffers or rearranging splits.
 local SAVE_INTERVAL_MS = 120000
 
 local function periodic_save()
-  pcall(vim.cmd, "silent SessionSave")
+  save_session()
   vim.defer_fn(periodic_save, SAVE_INTERVAL_MS)
 end
 
