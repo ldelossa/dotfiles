@@ -33,6 +33,10 @@
     "npm:@injaneity/pi-computer-use"
   ],
   "hideThinkingBlock": true,
+  "pi-ide": {
+    "revealFile": "ask",
+    "walkthroughNotes": "editor"
+  },
   "piPlanMode": {
     "plan": {
       "model": {
