@@ -13,7 +13,7 @@ local function emit()
   if session == nil or session == "" then
     return
   end
-  local argv = { "nvim", "-S", session }
+  local argv = { "nvim", "-S", vim.fn.fnameescape(session) }
   for i, arg in ipairs(argv) do
     argv[i] = vim.base64.encode(arg)
   end
