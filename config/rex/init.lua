@@ -12,6 +12,35 @@ rex.set("resume.trust.nvim", {
   command = { "nvim", "-c", "SessionRestore" },
 })
 
+-- Re-run stateless TUIs after a restart. These don't report their own state,
+-- so Rex detects the foreground command and re-runs it as typed.
+rex.set("resume.trust.k9s", {
+  command = { "k9s" },
+  flags = {
+    ["-n"] = { "keep", values = 1 },
+    ["-A"] = "keep",
+    ["--all-namespaces"] = "keep",
+    ["-c"] = { "keep", values = 1 },
+    ["-C"] = { "keep", values = 1 },
+  },
+  detect = true,
+})
+
+rex.set("resume.trust.btop", {
+  command = { "btop" },
+  detect = true,
+})
+
+rex.set("resume.trust.htop", {
+  command = { "htop" },
+  detect = true,
+})
+
+rex.set("resume.trust.lazygit", {
+  command = { "lazygit" },
+  detect = true,
+})
+
 -- Rex stores client preferences per app. Run this once on a fresh Mac from the command palette.
 rex.action{
   name = "dotfiles_apply_preferences",
