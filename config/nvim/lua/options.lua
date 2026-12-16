@@ -22,7 +22,7 @@ opt.tabstop = 4
 opt.colorcolumn = "80"
 vim.o.termguicolors = true
 vim.opt.clipboard = "unnamedplus"
-vim.o.cmdheight = 0
+vim.o.cmdheight = 1 -- cmdheight=0 leaves blank lines under the statusline in some terminals (ssh/Rex)
 vim.o.scrolloff = 5
 vim.o.wrap = false
 vim.o.foldlevel = 99
