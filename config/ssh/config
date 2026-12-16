@@ -1,0 +1,12 @@
+# Keep machine-specific hosts and overrides outside the shared dotfiles.
+Include ~/.ssh/config.local
+Include ~/.ssh/dotfiles-agent.conf
+
+Host github.com
+    HostName github.com
+    User git
+    IdentityFile ~/.ssh/ldelossa_github_id_rsa
+    IdentitiesOnly yes
+
+Host *
+    AddKeysToAgent yes

@@ -43,9 +43,6 @@
 [hook "push-allow-list"]
 	event = pre-push
 	command = ~/zsh.d/cmds/git/.push-allow-list-hook.sh
-[url "https://github.com/isovalent/"]
-	insteadOf = git@github.com:isovalent/
-	insteadOf = ssh://git@github.com/isovalent/
-[credential "https://github.com/isovalent"]
-	helper = 
-	helper = !/usr/bin/gh auth git-credential
+# Authentication policy can also be included without the other Git settings.
+[include]
+	path = ~/git/dotfiles/config/git/github-auth.conf

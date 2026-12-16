@@ -11,12 +11,18 @@ default:
 	@echo make link-clang-format	    - link global clang-format
 	@echo make link-git-config 	    	- link global git config
 	@echo make link-electron-flags		- link electron-flags.conf and code-flag.conf
+	@echo make setup-ssh			- install SSH identities and the local agent
 	@echo resulting config directories: \
 		$(user_configs)
 
 all: link-configs link-zsh link-gdb-config link-lldb-config link-global-gitignore \
 	link-clang-format link-mail link-docker-config link-git-config link-electron-flags \
 	link-claude-code link-pi link-zed
+	$(MAKE) setup-ssh
+
+.PHONY: all setup-ssh
+setup-ssh:
+	bash ./scripts/setup-ssh.sh
 
 link-configs: $(user_configs)
 
