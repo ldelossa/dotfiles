@@ -41,14 +41,39 @@ rex.set("resume.trust.lazygit", {
   detect = true,
 })
 
--- Rex stores client preferences per app. Run this once on a fresh Mac from the command palette.
+-- Install FiraCode Nerd Font Mono first. Run once from a local Mac session
+-- so the server's theme path points to a file on the client.
 rex.action{
   name = "dotfiles_apply_preferences",
   title = "Apply Dotfiles Preferences",
   run = function()
-    rex.client.queue("client.setting.terminal.selection.copy_on_select", { value = true })
-    rex.client.queue("client.setting.interface.pane_padding.vertical", { value = 0.5 })
-    rex.client.queue("client.setting.developer.experimental.terminal_anchor", { value = "bottom" })
+    local function set(name, value)
+      rex.client.queue("client.setting." .. name, { value = value })
+    end
+
+    set("terminal.selection.copy_on_select", true)
+    set("terminal.scrolling.smooth", true)
+    set("terminal.typography.font", "FiraCode Nerd Font Mono")
+    set("terminal.colors.palette", true)
+
+    set("interface.panes.density", "comfortable")
+    set("interface.panes.headers", "hidden")
+    set("interface.active_panes.active_border", false)
+    set("interface.splits_focus.focus_follows_mouse", false)
+    set("interface.pane_padding.vertical", 1)
+    set("interface.tab_behavior.fill", false)
+    set("interface.tabs.color", "active_tabs")
+    set("interface.tabs.count", 5)
+    set("interface.tabs.shell_icon_theme", "theme")
+    set("interface.app_icon.show_app_icon", "dock_only")
+
+    set("developer.mode.enabled", true)
+    set("developer.experimental.terminal_anchor", "bottom")
+    set("developer.experimental.new_quick_switcher", true)
+
+    -- Import selects the dark theme without hardcoding its per-Mac ID.
+    rex.client.queue("client.theme.import", { path = os.getenv("HOME") .. "/.config/rex/themes/Nord" })
+    set("themes.light.palette", "merino-light")
   end,
 }
 
