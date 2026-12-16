@@ -47,6 +47,8 @@ rex.action{
   title = "Apply Dotfiles Preferences",
   run = function()
     rex.client.queue("client.setting.terminal.selection.copy_on_select", { value = true })
+    rex.client.queue("client.setting.interface.pane_padding.vertical", { value = 0.5 })
+    rex.client.queue("client.setting.developer.experimental.terminal_anchor", { value = "bottom" })
   end,
 }
 
