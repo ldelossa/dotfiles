@@ -87,6 +87,8 @@ link-pi:
 	ln -s $(HOME)/git/dotfiles/config/pi/settings.json $(HOME)/.pi/agent/settings.json
 	-unlink ~/.pi/agent/keybindings.json
 	ln -s $(HOME)/git/dotfiles/config/pi/keybindings.json $(HOME)/.pi/agent/keybindings.json
+	-unlink ~/.pi/agent/ask-user.json
+	ln -s $(HOME)/git/dotfiles/config/pi/ask-user.json $(HOME)/.pi/agent/ask-user.json
 	mkdir -p $(HOME)/.pi/agent/extensions
 	ln -sf $(HOME)/git/dotfiles/config/pi/extensions/session-branches.ts $(HOME)/.pi/agent/extensions/session-branches.ts
 	cd $(HOME)/git/dotfiles/config/pi/extensions/edit-last && npm ci --omit=dev --ignore-scripts

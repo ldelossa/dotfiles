@@ -55,10 +55,10 @@
     }
   },
   "extensionChangelogVersions": {
-    "{\"source\":\"npm:@trevonistrevon/pi-loop\",\"scope\":\"user\"}": "0.8.7",
+    "{\"source\":\"npm:@trevonistrevon/pi-loop\",\"scope\":\"user\"}": "0.8.8",
     "{\"source\":\"npm:pi-subagents\",\"scope\":\"user\"}": "0.90.0",
-    "{\"source\":\"npm:pi-web-access\",\"scope\":\"user\"}": "0.48.0",
-    "{\"source\":\"npm:@aliou/pi-guardrails\",\"scope\":\"user\"}": "0.24.1",
+    "{\"source\":\"npm:pi-web-access\",\"scope\":\"user\"}": "0.49.0",
+    "{\"source\":\"npm:@aliou/pi-guardrails\",\"scope\":\"user\"}": "0.24.2",
     "{\"source\":\"npm:pi-theme-picker\",\"scope\":\"user\"}": "0.1.2",
     "{\"source\":\"git:github.com/ldelossa/pi-plan-mode\",\"scope\":\"user\"}": "0.26.2",
     "{\"source\":\"git:github.com/edlsh/pi-ask-user@4181576a89fa1163f263961574d136c29e6d5155\",\"scope\":\"user\"}": "0.17.2"
