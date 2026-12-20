@@ -2,6 +2,14 @@ if [[ -e ~/Dropbox/Docs/GithubToken ]]; then
     export GITHUB_TOKEN=$(cat ~/Dropbox/Docs/GithubToken)
 fi
 
+if [[ -e ~/Dropbox/Docs/GitlabToken ]]; then
+    export GITLAB_TOKEN=$(cat ~/Dropbox/Docs/GitlabToken)
+fi
+
+if [[ -e ~/Dropbox/Docs/GitlabToken2 ]]; then
+    export GITLAB_TOKEN2=$(cat ~/Dropbox/Docs/GitlabToken2)
+fi
+
 # git aliases & functions
 alias gsub='git submodule update --init --recursive'
 alias gs='git status'
