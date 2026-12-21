@@ -55,7 +55,7 @@ fi
 # No matching profile (non-work machine) -> no alias.
 _pi_bedrock() {
 	local aws_profile="$1"
-	local model="${PI_BEDROCK_MODEL:-global.openai.gpt-6.1-sol}"
+	local model="${PI_BEDROCK_MODEL:-global.openai.gpt-6.2-sol}"
 	shift
 	AWS_PROFILE="$aws_profile" AWS_REGION=us-east-1 \
 		PI_PLAN_MODE_PLAN_PROVIDER=amazon-bedrock \
