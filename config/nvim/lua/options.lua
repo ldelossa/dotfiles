@@ -53,13 +53,14 @@ vim.cmd('command! CopyPathLine let @+ = expand("%:p") . ":" . line(".")')
 vim.cmd('command! CopyRel let @+ = expand("%")')
 vim.cmd('command! CopyRelLine let @+ = expand("%"). ":" . line(".")')
 
--- set theme based on gnome's color-scheme settings
+-- Keep the legacy desktop hooks, but do not override an explicit selection.
+local theme = require("terminal_theme")
 function set_dark_theme()
-	vim.cmd("colorscheme nightfox")
+	theme.desktop("dark")
 end
 
 function set_light_theme()
-	vim.cmd("colorscheme dawnfox")
+	theme.desktop("light")
 end
 
 local function is_prefer_light_theme()
@@ -99,10 +100,8 @@ local function is_prefer_light_theme()
 	end
 end
 
-if is_prefer_light_theme() then
-	set_light_theme()
-else
-	set_dark_theme()
+if theme.reload() == nil then
+	theme.desktop(is_prefer_light_theme() and "light" or "dark")
 end
 
 -- This forces the use of OSC 52 which allows Neovim to 'forward' copy and paste

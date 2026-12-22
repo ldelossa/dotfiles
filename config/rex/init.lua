@@ -54,7 +54,8 @@ rex.action{
     set("terminal.selection.copy_on_select", true)
     set("terminal.scrolling.smooth", true)
     set("terminal.typography.font", "FiraCode Nerd Font Mono")
-    set("terminal.colors.palette", true)
+    -- Preserve RGB text colors from native editor schemes.
+    set("terminal.colors.palette", false)
 
     set("interface.panes.density", "comfortable")
     set("interface.panes.headers", "hidden")
@@ -86,7 +87,48 @@ rex.action{
   end,
 }
 
+-- Recent focus, not tab or session order. No cursor means each press starts
+-- from the current focus, so repeated presses toggle between two targets.
+local function switch_to_recent_focus(ctx, same_session)
+  if not ctx.session_id then return end
+
+  local filter
+  if same_session then
+    local view, err = rex.session.view{}
+    if not view then error(err, 0) end
+    if not view.active_window_id then return end
+    filter = { session_id = ctx.session_id, not_window_id = view.active_window_id }
+  else
+    filter = { not_session_id = ctx.session_id }
+  end
+
+  local target, err = rex.call("focus_history.reverse", filter)
+  if not target then error(err, 0) end
+  if target.reversed then
+    rex.client.queue("session.select", {
+      session_id = target.session_id,
+      window_id = target.window_id,
+    })
+  end
+end
+
+rex.action{
+  name = "dotfiles_last_used_tab",
+  title = "Last Used Tab",
+  run = function(ctx) switch_to_recent_focus(ctx, true) end,
+}
+
+rex.action{
+  name = "dotfiles_last_used_session",
+  title = "Last Used Session",
+  run = function(ctx) switch_to_recent_focus(ctx, false) end,
+}
+
 -- Tabs
+rex.bind("alt+tab", "dotfiles_last_used_tab")
+rex.bind("ctrl+alt+tab", "dotfiles_last_used_session")
+-- Neovim uses Ctrl+Tab for the alternate buffer and Minuet.
+rex.unbind("ctrl+tab", "client.tab.next")
 rex.bind("ctrl+alt+t", "client.tab.new")
 rex.bind("alt+shift+t", "client.tab.new")
 rex.bind("ctrl+alt+n", "client.tab.next")

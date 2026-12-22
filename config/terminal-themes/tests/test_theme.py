@@ -1,18 +1,17 @@
 import contextlib
-import importlib.util
 import io
 import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
-spec = importlib.util.spec_from_file_location("dotfiles_theme", ROOT / "theme.py")
-theme = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(theme)
+sys.path.insert(0, str(ROOT))
+import theme
 
 
 class ThemeTests(unittest.TestCase):
@@ -227,9 +226,38 @@ class ThemeTests(unittest.TestCase):
         self.assertIn("Custom Ghostty palette is missing", err)
         self.assertFalse(self.state.exists())
 
+    def test_editor_helper_does_not_change_terminal_or_relay(self):
+        _, ghostty = self.configure_adapters()
+        with mock.patch.object(theme.theme_transport, "relay") as relay, \
+             mock.patch.object(theme, "apply_rex_theme", return_value=False) as rex:
+            self.assertEqual(self.run_cli("set", "catppuccin")[0], 0)
+            current = theme.state_path()
+            relay.assert_called_once_with("catppuccin-mocha", current.parent, False)
+            include = ghostty.parent / "current-theme.conf"
+            before = include.read_bytes()
+            self.assertEqual(self.run_cli("_apply-nvim", "dawnfox")[0], 0)
+            self.assertEqual(current.read_text(), "catppuccin-mocha\n")
+            self.assertEqual(include.read_bytes(), before)
+            for bad in ["catppuccin", "nord; echo bad", "../nord"]:
+                self.assertEqual(self.run_cli("_apply-nvim", bad)[0], 1)
+            self.assertEqual(current.with_name("nvim").read_text(), "dawnfox\n")
+            self.assertEqual(relay.call_count, 1)
+            self.assertEqual(rex.call_count, 1)
+
+    def test_editor_state_symlink_refused(self):
+        path = theme.state_path().with_name("nvim")
+        path.parent.mkdir(parents=True)
+        target = self.home / "untouched"
+        target.write_text("original")
+        path.symlink_to(target)
+        self.assertEqual(self.run_cli("_apply-nvim", "nord")[0], 1)
+        self.assertEqual(target.read_text(), "original")
+
     def test_ssh_is_explicitly_local(self):
-        with mock.patch.dict(os.environ, {"SSH_CONNECTION": "host 1000 node 22", "TERM_PROGRAM": "WezTerm"}):
+        with mock.patch.dict(os.environ, {"SSH_CONNECTION": "host 1000 node 22", "TERM_PROGRAM": "WezTerm"}), \
+             mock.patch.object(theme.theme_transport, "relay") as relay:
             status, out, _ = self.run_cli("set", "nord")
+            relay.assert_not_called()
         self.assertEqual(status, 0)
         self.assertIn("not the host terminal", out)
         self.assertFalse(self.config.exists())
@@ -300,7 +328,8 @@ class ThemeTests(unittest.TestCase):
         self.assertFalse(theme.state_path().exists())
 
     def test_duplicate_alias_and_unsafe_theme_names_are_rejected(self):
-        for changes in ({"aliases": ["nord"]}, {"ghostty": "../Nord"}, {"ghostty": "Nord\nfont-size = 72"}):
+        for changes in ({"aliases": ["nord"]}, {"ghostty": "../Nord"}, {"ghostty": "Nord\nfont-size = 72"},
+                        {"nvim": "nord | quit"}):
             data = json.loads((ROOT / "catalog.json").read_text())
             data["themes"][0].update(changes)
             bad = self.home / "bad.json"

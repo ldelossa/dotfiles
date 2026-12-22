@@ -396,7 +396,7 @@ end)
 -- everforest theme
 now(function()
 	add("sainnhe/everforest")
-	vim.cmd("colorscheme everforest")
+	vim.g.everforest_background = "medium"
 end)
 
 -- nightfox theme
@@ -409,6 +409,21 @@ end)
 now(function()
 	add("shaunsingh/nord.nvim")
 end)
+
+-- Register all catalog schemes at startup, never install plugins inside an RPC.
+for _, spec in ipairs({
+	"tanvirtin/monokai.nvim",
+	"ellisonleao/gruvbox.nvim",
+	{ source = "catppuccin/nvim", name = "catppuccin" },
+	"folke/tokyonight.nvim",
+	{ source = "rose-pine/neovim", name = "rose-pine" },
+	"rebelot/kanagawa.nvim",
+	"Mofiqul/dracula.nvim",
+	"navarasu/onedark.nvim",
+	"maxmx03/solarized.nvim",
+}) do
+	now(function() add(spec) end)
+end
 
 -- web-devicons
 now(function()

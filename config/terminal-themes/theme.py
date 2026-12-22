@@ -9,9 +9,12 @@ import os
 from pathlib import Path
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
+
+import theme_transport
 
 ROOT = Path(__file__).resolve().parent
 ID = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*\Z")
@@ -40,6 +43,8 @@ def load_catalog(path=None):
             value = theme.get(key)
             if not isinstance(value, str) or not value or any(ord(c) < 32 for c in value):
                 raise ThemeError(f"Invalid {key} in theme catalog")
+        if not isinstance(theme.get("nvim"), str) or not ID.fullmatch(theme["nvim"]):
+            raise ThemeError(f"Invalid Neovim scheme for {theme['id']}")
         if theme.get("mode") not in ("dark", "light"):
             raise ThemeError(f"Invalid mode for {theme['id']}")
         # Ghostty entries are names, never paths or config fragments.
@@ -102,6 +107,49 @@ def selection_lock():
     with os.fdopen(fd, "w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         yield
+
+
+def reload_editor(sock):
+    # Never feed keys, interpolate a theme into an expression, or unlink a
+    # socket. A busy editor may have missed the timeout but still be alive.
+    try:
+        result = subprocess.run(
+            ["nvim", "--server", str(sock), "--remote-expr",
+             '''luaeval("require('terminal_theme').reload() and 1 or 0")'''],
+            capture_output=True, text=True, timeout=2, stdin=subprocess.DEVNULL,
+        )
+        if result.returncode == 0 and result.stdout.strip() == "1":
+            return True
+        detail = result.stderr.strip() or "scheme unavailable"
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        detail = str(exc)
+    print(f"Neovim: {sock.name}: {detail}", file=sys.stderr)
+    return False
+
+
+def apply_nvim(theme):
+    """Under the selection lock, persist first so new and busy editors catch up."""
+    path = state_path().with_name("nvim")
+    if path.is_symlink() or (path.exists() and not path.is_file()):
+        raise ThemeError(f"Not a regular managed file: {path}")
+    atomic_write(path, (theme["id"] + "\n").encode())
+    # Match the aliases in zsh.d/alias.sh, even with a nonstandard XDG_CACHE_HOME.
+    sockets = []
+    for candidate in (Path.home() / ".cache/nvim").glob("nvim-*.sock"):
+        try:
+            info = candidate.lstat()
+        except FileNotFoundError:
+            continue
+        if stat.S_ISSOCK(info.st_mode) and info.st_uid == os.getuid():
+            sockets.append(candidate)
+    if not sockets:
+        print("Neovim: saved for startup; no editor sockets found.")
+        return True
+    # Scheme plugins may compile a shared cache on first use. Do not race
+    # multiple editors creating or writing that cache on the same machine.
+    count = sum(reload_editor(sock) for sock in sockets)
+    print(f"Neovim: {count}/{len(sockets)} editors updated.")
+    return count == len(sockets)
 
 
 def adapters():
@@ -181,24 +229,27 @@ def apply_rex_theme(theme):
         print("Rex: could not list local clients; skipped.")
         return False
     try:
-        app_ids = [client["client_id"] for client in json.loads(result.stdout)["clients"]
-                   if client.get("connection_state") == "connected"
-                   and (client.get("info") or {}).get("kind") == "app"
-                   and (client.get("info") or {}).get("platform") == "macos"
-                   and (client.get("principal") or {}).get("kind") == "peer"]
+        apps = [client for client in json.loads(result.stdout)["clients"]
+                if client.get("connection_state") == "connected"
+                and (client.get("info") or {}).get("kind") == "app"
+                and (client.get("info") or {}).get("platform") == "macos"
+                and (client.get("principal") or {}).get("kind") == "peer"]
     except (ValueError, KeyError, TypeError, AttributeError) as exc:
         raise ThemeError("unrecognized Rex client list") from exc
-    if len(app_ids) != 1:
-        reason = "no local app connected" if not app_ids else "multiple local apps connected"
+    if len(apps) != 1:
+        reason = "no local app connected" if not apps else "multiple local apps connected"
         print(f"Rex: {reason}; skipped.")
         return False
 
     path = rex_palette(theme)
-    result = run("-C", app_ids[0], "do", "client.theme.import", f"path={path}")
+    app = apps[0]
+    if not app.get("client_id"):
+        raise ThemeError("missing Rex client ID")
+    result = run("-C", app["client_id"], "do", "client.theme.import", f"path={path}")
     if result.returncode:
         raise ThemeError(result.stderr.strip() or result.stdout.strip() or "theme import failed")
     print(f"Rex: imported and selected {theme['name']}.")
-    return True
+    return app
 
 
 def select_theme(theme):
@@ -246,6 +297,18 @@ def select_theme(theme):
             rex_applied = False
             reload_failed = True
 
+        try:
+            if not apply_nvim(theme):
+                reload_failed = True
+        except (ThemeError, OSError) as exc:
+            print(f"Neovim: {exc}", file=sys.stderr)
+            reload_failed = True
+
+        if not (os.environ.get("SSH_CONNECTION") or os.environ.get("SSH_TTY")):
+            label = rex_applied and rex_applied["info"].get("label")
+            if not theme_transport.relay(theme["id"], current.parent, label):
+                reload_failed = True
+
     if wezterm:
         try:
             # The main config is always watched. Touching it handles both the
@@ -271,16 +334,23 @@ def select_theme(theme):
 
 
 def main(argv=None):
-    completion = (sys.argv[1:] if argv is None else argv) == ["_complete"]
+    argv = sys.argv[1:] if argv is None else argv
+    completion = argv == ["_complete"]
+    editor_only = argv[:1] == ["_apply-nvim"]
     parser = argparse.ArgumentParser(prog="theme", description=__doc__)
     sub = parser.add_subparsers(dest="action")
     sub.add_parser("list", help="List curated palettes and aliases")
     sub.add_parser("current", help="Show the saved selection, not unverified live colors")
     setter = sub.add_parser("set", help="Save a palette for local WezTerm, Ghostty and Rex configurations")
     setter.add_argument("id", help="Palette ID or alias from theme list")
-    args = parser.parse_args([] if completion else argv)
+    args = parser.parse_args([] if completion or editor_only else argv)
     try:
         themes, lookup = load_catalog()
+        if editor_only:
+            if len(argv) != 2 or argv[1] not in lookup or lookup[argv[1]]["id"] != argv[1]:
+                raise ThemeError("Expected one canonical Neovim theme ID")
+            with selection_lock():
+                return 0 if apply_nvim(lookup[argv[1]]) else 1
         if completion:
             for entry in themes:
                 for name in [entry["id"], *entry.get("aliases", [])]:

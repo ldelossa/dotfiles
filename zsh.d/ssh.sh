@@ -49,7 +49,41 @@ ssh-unlock() {
     esac
 }
 
-alias ssh="TERM=xterm-256color ssh"
+# Record only the expanded ControlPath of interactive logins, never SSH argv.
+# This does not create a master. Commands, transfers and forwarded sessions
+# on the remote side must still have the usual ssh behavior.
+_dotfiles_ssh() {
+    local -x TERM=xterm-256color
+    local record='' dir control line
+    local -a login
+    login=("$@")
+    while (( ${#login} > 1 )); do
+        case ${login[1]} in
+            -p|-l|-J|-S|-F|-i) shift 2 login ;;
+            -4|-6|-A|-a|-X|-Y|-t|-tt|-v|-vv|-vvv) shift login ;;
+            *) break ;;
+        esac
+    done
+    if [[ -t 0 && -t 1 && -z ${SSH_CONNECTION:-}${SSH_TTY:-} && ${#login} == 1 && ${login[1]} != -* ]]; then
+        for line in "${(@f)$(command ssh -G "$@" 2>/dev/null)}"; do
+            if [[ $line == 'controlpath /'* ]]; then
+                control=${line#controlpath }
+                dir=${XDG_STATE_HOME:-$HOME/.local/state}/terminal-themes/connections
+                if command mkdir -p -m 700 "$dir" && record=$(mktemp "$dir/ssh-$$.XXXXXXXX"); then
+                    print -r -- "$control" >| "$record"
+                fi
+                break
+            fi
+        done
+    fi
+    {
+        command ssh "$@"
+    } always {
+        [[ -z $record ]] || command rm -f -- "$record"
+    }
+}
+
+alias ssh='_dotfiles_ssh'
 alias s=ssh
 
 function sshu() {
