@@ -421,6 +421,14 @@ for _, spec in ipairs({
 	"Mofiqul/dracula.nvim",
 	"navarasu/onedark.nvim",
 	"maxmx03/solarized.nvim",
+	"Shatur/neovim-ayu",
+	"nyoom-engineering/oxocarbon.nvim",
+	"miikanissi/modus-themes.nvim",
+	"savq/melange-nvim",
+	"sainnhe/sonokai",
+	"sainnhe/gruvbox-material",
+	"olivercederborg/poimandres.nvim",
+	"vague-theme/vague.nvim",
 }) do
 	now(function() add(spec) end)
 end

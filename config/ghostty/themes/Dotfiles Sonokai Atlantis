@@ -1,0 +1,23 @@
+# sonokai: sonokai-atlantis (see terminal-themes/PALETTES.md)
+background = #2a2f38
+foreground = #e1e3e4
+cursor-color = #e1e3e4
+cursor-text = #2a2f38
+selection-background = #424b5b
+selection-foreground = #e1e3e4
+palette = 0=#181a1c
+palette = 1=#ff6578
+palette = 2=#9dd274
+palette = 3=#eacb64
+palette = 4=#72cce8
+palette = 5=#ba9cf3
+palette = 6=#f69c5e
+palette = 7=#e1e3e4
+palette = 8=#828a9a
+palette = 9=#ff6578
+palette = 10=#9dd274
+palette = 11=#eacb64
+palette = 12=#72cce8
+palette = 13=#ba9cf3
+palette = 14=#f69c5e
+palette = 15=#e1e3e4

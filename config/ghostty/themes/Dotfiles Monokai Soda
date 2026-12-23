@@ -1,0 +1,23 @@
+# monokai.nvim: monokai-soda (see terminal-themes/PALETTES.md)
+background = #26292c
+foreground = #f6f6ec
+cursor-color = #f6f6ec
+cursor-text = #26292c
+selection-background = #333842
+selection-foreground = #f6f6ec
+palette = 0=#211f22
+palette = 1=#f3005f
+palette = 2=#97e023
+palette = 3=#dfd561
+palette = 4=#78dce8
+palette = 5=#9c64fe
+palette = 6=#fa8419
+palette = 7=#b1b1b1
+palette = 8=#72696a
+palette = 9=#f3005f
+palette = 10=#97e023
+palette = 11=#dfd561
+palette = 12=#78dce8
+palette = 13=#9c64fe
+palette = 14=#fa8419
+palette = 15=#f6f6ec

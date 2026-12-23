@@ -53,16 +53,6 @@ vim.cmd('command! CopyPathLine let @+ = expand("%:p") . ":" . line(".")')
 vim.cmd('command! CopyRel let @+ = expand("%")')
 vim.cmd('command! CopyRelLine let @+ = expand("%"). ":" . line(".")')
 
--- Keep the legacy desktop hooks, but do not override an explicit selection.
-local theme = require("terminal_theme")
-function set_dark_theme()
-	theme.desktop("dark")
-end
-
-function set_light_theme()
-	theme.desktop("light")
-end
-
 local function is_prefer_light_theme()
 	local platform = vim.uv.os_uname().sysname
 
@@ -100,7 +90,7 @@ local function is_prefer_light_theme()
 	end
 end
 
-theme.setup(is_prefer_light_theme)
+require("terminal_theme").setup(is_prefer_light_theme)
 
 -- This forces the use of OSC 52 which allows Neovim to 'forward' copy and paste
 -- commands via the terminal.

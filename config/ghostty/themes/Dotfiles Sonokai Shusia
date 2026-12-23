@@ -1,0 +1,23 @@
+# sonokai: sonokai-shusia (see terminal-themes/PALETTES.md)
+background = #2d2a2e
+foreground = #e3e1e4
+cursor-color = #e3e1e4
+cursor-text = #2d2a2e
+selection-background = #49464e
+selection-foreground = #e3e1e4
+palette = 0=#1a181a
+palette = 1=#f85e84
+palette = 2=#9ecd6f
+palette = 3=#e5c463
+palette = 4=#7accd7
+palette = 5=#ab9df2
+palette = 6=#ef9062
+palette = 7=#e3e1e4
+palette = 8=#848089
+palette = 9=#f85e84
+palette = 10=#9ecd6f
+palette = 11=#e5c463
+palette = 12=#7accd7
+palette = 13=#ab9df2
+palette = 14=#ef9062
+palette = 15=#e3e1e4

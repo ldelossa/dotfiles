@@ -1,0 +1,23 @@
+# sonokai: sonokai-andromeda (see terminal-themes/PALETTES.md)
+background = #2b2d3a
+foreground = #e1e3e4
+cursor-color = #e1e3e4
+cursor-text = #2b2d3a
+selection-background = #3f445b
+selection-foreground = #e1e3e4
+palette = 0=#181a1c
+palette = 1=#fb617e
+palette = 2=#9ed06c
+palette = 3=#edc763
+palette = 4=#6dcae8
+palette = 5=#bb97ee
+palette = 6=#f89860
+palette = 7=#e1e3e4
+palette = 8=#7e8294
+palette = 9=#fb617e
+palette = 10=#9ed06c
+palette = 11=#edc763
+palette = 12=#6dcae8
+palette = 13=#bb97ee
+palette = 14=#f89860
+palette = 15=#e1e3e4

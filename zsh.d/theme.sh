@@ -13,7 +13,9 @@ function _dotfiles_theme() {
 	local -a choices
 	case $CURRENT in
 		2)
-			choices=( 'list:List curated palettes' 'current:Show saved selection' 'set:Choose a palette' )
+			choices=( 'list:List curated palettes' 'current:Show saved selection' 'set:Choose a palette'
+				'pick:Browse live themes everywhere' 'sync:Resend the saved editor selection'
+				'doctor:Check terminal configuration and editor selections' )
 			_describe 'theme command' choices
 			;;
 		3)

@@ -88,13 +88,15 @@ def send_rex(host, label, theme_id):
     return helper_summary(output)
 
 
-def relay(theme_id, state_dir, rex_label):
+def relay(theme_id, state_dir, rex_label, *, diagnose=False):
     if not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", theme_id):
         raise ValueError("Invalid theme ID")
     errors = (OSError, subprocess.TimeoutExpired, ValueError, KeyError, TypeError, AttributeError)
     ok = True
+    argument = "--status" if diagnose else theme_id
+    reached = 0
     with ThreadPoolExecutor(max_workers=8) as pool:
-        jobs = {pool.submit(send_ssh, path, theme_id): f"SSH {path}"
+        jobs = {pool.submit(send_ssh, path, argument): f"SSH {path}"
                 for path in set(ssh_sockets(state_dir / "connections"))}
         if rex_label:
             try:
@@ -102,16 +104,28 @@ def relay(theme_id, state_dir, rex_label):
                 for item in hosts:
                     host = item["host"]["label"]
                     if host and not item.get("held"):
-                        jobs[pool.submit(send_rex, host, rex_label, theme_id)] = f"Rex {host}"
+                        jobs[pool.submit(send_rex, host, rex_label, argument)] = f"Rex {host}"
             except errors as exc:
                 print(f"Neovim: Rex host discovery failed: {exc}", file=sys.stderr)
                 ok = False
         for job, target in jobs.items():
             try:
                 summary = job.result()
-                if summary:
+                if not summary:
+                    if diagnose:
+                        print(f"SKIP {target}: no matching attached client")
+                    continue
+                reached += 1
+                if diagnose:
+                    matches = summary == theme_id
+                    ok = ok and matches
+                    print(f"{'OK' if matches else 'WARN'} {target}: {summary}"
+                          + ("" if matches else f" (expected {theme_id}; run theme sync)"))
+                else:
                     print(f"Neovim: {target}: {summary}")
             except errors as exc:
                 print(f"Neovim: {target}: {exc}", file=sys.stderr)
                 ok = False
+    if diagnose and not reached:
+        print("Remote: no eligible editor accounts checked.")
     return ok

@@ -1,0 +1,23 @@
+# sonokai: sonokai-maia (see terminal-themes/PALETTES.md)
+background = #273136
+foreground = #e1e2e3
+cursor-color = #e1e2e3
+cursor-text = #273136
+selection-background = #414b53
+selection-foreground = #e1e2e3
+palette = 0=#1c1e1f
+palette = 1=#f76c7c
+palette = 2=#9cd57b
+palette = 3=#e3d367
+palette = 4=#78cee9
+palette = 5=#baa0f8
+palette = 6=#f3a96a
+palette = 7=#e1e2e3
+palette = 8=#82878b
+palette = 9=#f76c7c
+palette = 10=#9cd57b
+palette = 11=#e3d367
+palette = 12=#78cee9
+palette = 13=#baa0f8
+palette = 14=#f3a96a
+palette = 15=#e1e2e3

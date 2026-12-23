@@ -51,6 +51,10 @@ local function apply(entry)
 		vim.g.colors_name = nil
 		vim.o.background = entry.mode
 	end
+	if entry.nvim == "sonokai" then
+		-- All six variants share a colorscheme file. Reset when returning to default.
+		vim.g.sonokai_style = entry.sonokai_style or "default"
+	end
 	if entry.custom then
 		custom(entry)
 	else
@@ -60,10 +64,6 @@ end
 
 local function fallback(mode)
 	apply({ mode = mode, nvim = mode == "light" and "dawnfox" or "nightfox" })
-end
-
-function M.desktop(mode)
-	if M.reload() == nil then fallback(mode) end
 end
 
 function M.reload(changed_only)

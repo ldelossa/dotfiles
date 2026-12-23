@@ -64,10 +64,10 @@ local function palette_config(entry, scheme)
 	}
 end
 
--- The bundled GitHub schemes share a single palette file with Rex and Ghostty.
+-- Bundled schemes share a single palette file with Rex and Ghostty.
 -- Only parse the fixed hex-color subset used by these checked-in files.
 local function bundled_scheme(root, entry)
-	if not entry.ghostty:match('^Dotfiles GitHub [A-Za-z ]+$') then error('Invalid palette name') end
+	if not entry.ghostty:match('^Dotfiles [%w %-]+$') then error('Invalid palette name') end
 	local path = root .. '/ghostty/themes/' .. entry.ghostty
 	watch(path)
 	local text = assert(read(path), 'Missing bundled palette: ' .. path)

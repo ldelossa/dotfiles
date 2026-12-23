@@ -4,6 +4,20 @@ set -eu
 umask 077
 export LC_ALL=C
 
+dir=${XDG_STATE_HOME:-$HOME/.local/state}/terminal-themes
+target=$dir/nvim
+
+# Doctor must not create state or change an editor.
+if [[ $# == 1 && $1 == --status ]]; then
+    id='unset'
+    if [[ -f $target && ! -L $target ]]; then
+        IFS= read -r id < "$target" || [[ -n $id ]]
+        [[ $id =~ ^[a-z0-9]+(-[a-z0-9]+)*$ ]] || exit 1
+    fi
+    printf 'Neovim: %s\n' "$id"
+    exit
+fi
+
 # The host resolves aliases. Check the receiving checkout too, since it may
 # not yet have a new theme. Each catalog entry has its own "id" field.
 catalog=$(dirname "${BASH_SOURCE[0]}")/catalog.json
@@ -13,9 +27,7 @@ if [[ $# != 1 || ! ${1:-} =~ ^[a-z0-9]+(-[a-z0-9]+)*$ ]] ||
     exit 1
 fi
 
-dir=${XDG_STATE_HOME:-$HOME/.local/state}/terminal-themes
 mkdir -p "$dir"
-target=$dir/nvim
 if [[ -L $target || ( -e $target && ! -f $target ) ]]; then
     printf 'Not a regular managed file: %s\n' "$target" >&2
     exit 1

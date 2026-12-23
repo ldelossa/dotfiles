@@ -1,0 +1,23 @@
+# sonokai: sonokai-espresso (see terminal-themes/PALETTES.md)
+background = #312c2b
+foreground = #e4e3e1
+cursor-color = #e4e3e1
+cursor-text = #312c2b
+selection-background = #4e433f
+selection-foreground = #e4e3e1
+palette = 0=#1f1e1c
+palette = 1=#f86882
+palette = 2=#a6cd77
+palette = 3=#f0c66f
+palette = 4=#81d0c9
+palette = 5=#9fa0e1
+palette = 6=#f08d71
+palette = 7=#e4e3e1
+palette = 8=#90817b
+palette = 9=#f86882
+palette = 10=#a6cd77
+palette = 11=#f0c66f
+palette = 12=#81d0c9
+palette = 13=#9fa0e1
+palette = 14=#f08d71
+palette = 15=#e4e3e1

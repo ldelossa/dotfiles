@@ -128,12 +128,31 @@ class ThemeTests(unittest.TestCase):
         self.assertIn("background = #2d353b\n", palette.read_text())
         self.assertEqual(sum(line.startswith("palette = ") for line in palette.read_text().splitlines()), 16)
 
-    def test_catalog_has_34_choices_and_all_foxes(self):
-        self.assertEqual(len(self.themes), 34)
+    def test_catalog_has_67_choices_and_all_foxes(self):
+        self.assertEqual(len(self.themes), 67)
         for name in ("nightfox", "dayfox", "dawnfox", "duskfox", "nordfox", "terafox", "carbonfox"):
             self.assertEqual(self.lookup[name]["id"], name)
         self.assertEqual(self.lookup["catppuccin"]["id"], "catppuccin-mocha")
         self.assertEqual(self.lookup["custom"]["id"], "custom-dark")
+
+    def test_all_bundled_variants_have_complete_terminal_palettes(self):
+        bundled = [e for e in self.themes if e.get('bundled')]
+        self.assertEqual(len(bundled), 44)
+        self.assertEqual({e['sonokai_style'] for e in bundled if e['nvim'] == 'sonokai'},
+                         {'default', 'atlantis', 'andromeda', 'shusia', 'maia', 'espresso'})
+        for entry in bundled:
+            with self.subTest(theme=entry['id']):
+                palette = theme.rex_palette(entry)
+                self.assertEqual(palette.name, entry['ghostty'])
+                lines = [line for line in palette.read_text().splitlines() if line and not line.startswith('#')]
+                fields = {}
+                for line in lines:
+                    key, value = line.rsplit('=', 1)
+                    fields[key.strip()] = value.strip()
+                    self.assertRegex(value.strip(), '^#[0-9a-fA-F]{6}$')
+                self.assertEqual(set(fields), {f'palette = {i}' for i in range(16)} | {
+                    'foreground', 'background', 'cursor-color', 'cursor-text',
+                    'selection-foreground', 'selection-background'})
 
     def test_github_variants_use_bundled_palettes_and_native_schemes(self):
         names = {f"github-{mode}{suffix}" for mode in ("dark", "light")
@@ -248,7 +267,7 @@ class ThemeTests(unittest.TestCase):
     def test_editor_helper_does_not_change_terminal_or_relay(self):
         _, ghostty = self.configure_adapters()
         with mock.patch.object(theme.theme_transport, "relay") as relay, \
-             mock.patch.object(theme, "apply_rex_theme", return_value=False) as rex:
+             mock.patch.object(theme, "local_rex", return_value=False) as rex:
             self.assertEqual(self.run_cli("set", "catppuccin")[0], 0)
             current = theme.state_path()
             relay.assert_called_once_with("catppuccin-mocha", current.parent, False)
@@ -267,6 +286,36 @@ class ThemeTests(unittest.TestCase):
             self.assertEqual(current.with_name("nvim").read_text(), "dawnfox\n")
             self.assertEqual(relay.call_count, 1)
             self.assertEqual(rex.call_count, 1)
+
+    def test_sync_replays_editor_state_only_and_doctor_cannot_write(self):
+        self.assertEqual(self.run_cli("sync")[0], 1)
+        self.assertFalse(theme.state_path().exists())
+        self.assertEqual(self.run_cli("set", "nord")[0], 0)
+        current = theme.state_path()
+        self.write_editor("carbonfox")
+        editor = current.with_name("nvim")
+        before = current.stat().st_mtime_ns
+        app = {"info": {"label": "mac"}}
+        with mock.patch.object(theme, "local_rex", return_value=app) as rex, \
+             mock.patch.object(theme.theme_transport, "relay", return_value=True) as relay:
+            status, out, _ = self.run_cli("doctor")
+            self.assertEqual(status, 1)
+            self.assertIn("WARN Local Neovim state: carbonfox", out)
+            relay.assert_called_once_with("nord", current.parent, "mac", diagnose=True)
+            self.assertEqual(editor.read_text(), "carbonfox\n")
+            self.assertEqual(self.run_cli("sync")[0], 0)
+            relay.assert_called_with("nord", current.parent, "mac")
+            self.assertEqual(self.run_cli("doctor")[0], 0)
+            self.assertTrue(all(not call.args for call in rex.call_args_list))
+        self.assertEqual(current.stat().st_mtime_ns, before)
+        with mock.patch.dict(os.environ, {"SSH_TTY": "tty"}):
+            self.assertEqual(self.run_cli("sync")[0], 1)
+
+    def test_remote_status_does_not_create_state(self):
+        self.assertEqual(self.write_editor("--status").stdout, "Neovim: unset\n")
+        self.assertFalse(self.state.exists())
+        self.write_editor("ayu-mirage")
+        self.assertEqual(self.write_editor("--status").stdout, "Neovim: ayu-mirage\n")
 
     def test_editor_state_symlink_refused(self):
         path = theme.state_path().with_name("nvim")

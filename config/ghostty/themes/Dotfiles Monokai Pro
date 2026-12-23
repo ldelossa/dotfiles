@@ -1,0 +1,23 @@
+# monokai.nvim: monokai-pro (see terminal-themes/PALETTES.md)
+background = #26292c
+foreground = #fff1f3
+cursor-color = #fff1f3
+cursor-text = #26292c
+selection-background = #333842
+selection-foreground = #fff1f3
+palette = 0=#211f22
+palette = 1=#ff6188
+palette = 2=#a9dc76
+palette = 3=#ffd866
+palette = 4=#78dce8
+palette = 5=#ab9df2
+palette = 6=#fc9867
+palette = 7=#b1b1b1
+palette = 8=#72696a
+palette = 9=#fd6883
+palette = 10=#a9dc76
+palette = 11=#ffd866
+palette = 12=#78dce8
+palette = 13=#ab9df2
+palette = 14=#fc9867
+palette = 15=#fff1f3

@@ -1,0 +1,23 @@
+# dracula.nvim: dracula-soft (see terminal-themes/PALETTES.md)
+background = #292a35
+foreground = #f6f6f5
+cursor-color = #f6f6f5
+cursor-text = #292a35
+selection-background = #3e4452
+selection-foreground = #f6f6f5
+palette = 0=#1c1c1c
+palette = 1=#dd6e6b
+palette = 2=#87e58e
+palette = 3=#e8eda2
+palette = 4=#baa0e8
+palette = 5=#e48cc1
+palette = 6=#a7dfef
+palette = 7=#f6f6f5
+palette = 8=#7c7f8a
+palette = 9=#e1837f
+palette = 10=#97eda2
+palette = 11=#f6f6b6
+palette = 12=#d0b5f3
+palette = 13=#e7a1d7
+palette = 14=#bcf4f5
+palette = 15=#ffffff

@@ -35,6 +35,9 @@ Neovim's existing MiniDeps setup installs missing editor plugins when Neovim sta
 theme                     # usage and saved selection
 theme list                # curated choices, descriptions, light/dark, aliases
 theme current             # saved choice, not an assertion about live GUI colors
+theme pick                # fuzzy live selection on the host and connected editors
+theme sync                # resend the saved ID after connecting to a host
+theme doctor              # inspect configured adapters and compare saved IDs
 theme set everforest
 theme set carbonfox
 theme set dawnfox
@@ -49,6 +52,35 @@ All choices are explicit palettes, including light variants.
 An explicit choice remains selected when system appearance changes.
 Until you select anything, WezTerm retains its existing custom light/dark appearance rules and Ghostty retains its previous defaults.
 No initial palette is selected by installation or by the test suite.
+
+### Live picking
+
+Run `theme pick` in an interactive host terminal with fzf installed (tested with 0.55.0).
+If you have no saved theme yet, first use `theme set nord` or another starting ID.
+The current theme comes first.
+Filter by typing, then move with the arrow keys or Ctrl-N/Ctrl-P.
+Focusing a result really changes your selection, local palettes and Neovim instances, including those on connected hosts.
+Macuake still requires a manual reload to show its terminal palette.
+**Enter** keeps the selected result.
+**Escape** or **Ctrl-C** reapplies the original saved theme to the same adapters and all eligible remote accounts.
+The picker holds the selection lock while open, so finish picking before using `theme set` or `theme sync` in another shell.
+
+During fast navigation the picker skips superseded changes and waits for in-flight remote work before broadcasting the final ID.
+No background service remains when it exits.
+Restoration uses the host's original saved ID, not an individual snapshot of every editor or terminal.
+If a host disconnects while previewing, use `theme sync` once it reconnects.
+A forced process kill or machine crash can leave the last applied preview selected.
+
+### Sync and diagnostics
+
+Run `theme sync` on the host to resend the saved ID to local and connected remote editors without reimporting Rex palettes or reloading WezTerm.
+This is manual, not an automatic connection hook.
+Run `theme doctor` to validate the catalog, compare the saved terminal and local editor IDs, inspect terminal configuration and fzf availability, and check matching remote accounts.
+The same SSH and Rex eligibility rules apply as for selection.
+Doctor invokes the receiver's read-only `--status` operation and does not write theme state.
+It can contact configured Rex hosts and use a temporary detached block just like sync.
+A mismatch or failed check produces a nonzero status.
+A matching ID is not a guarantee that a GUI repainted or an editor successfully loaded a plugin.
 
 ### What a selection does
 
@@ -147,7 +179,7 @@ No Neovim socket is forwarded.
 From another local shell run `theme set nightfox`, `theme set carbonfox`, then `theme set dawnfox`.
 Check that all three editors change without losing input mode or focus.
 Use `:echo g:colors_name` and `:set background?` to confirm `dawnfox` and `light` in each editor and a new one.
-After connecting a previously offline host, repeat `theme set` to push the latest choice.
+After connecting a previously offline host, run `theme sync` to push the latest choice.
 
 ## Inventory
 
@@ -169,6 +201,39 @@ After connecting a previously offline host, repeat `theme set` to push the lates
 | `dracula` | Dark | Dracula | |
 | `one-dark` | Dark | One Dark representative | `onedark` |
 | `solarized-dark` | Dark | Solarized Dark | `solarized` |
+| `catppuccin-frappe` | Dark | Catppuccin Frappé |  |
+| `catppuccin-macchiato` | Dark | Catppuccin Macchiato |  |
+| `tokyo-night-storm` | Dark | Tokyo Night Storm |  |
+| `tokyo-night-moon` | Dark | Tokyo Night Moon |  |
+| `tokyo-night-day` | Light | Tokyo Night Day |  |
+| `kanagawa-dragon` | Dark | Kanagawa Dragon |  |
+| `kanagawa-lotus` | Light | Kanagawa Lotus |  |
+| `rose-pine-moon` | Dark | Rose Pine Moon |  |
+| `gruvbox-light` | Light | Gruvbox Light |  |
+| `solarized-light` | Light | Solarized Light |  |
+| `dracula-soft` | Dark | Dracula Soft |  |
+| `monokai-pro` | Dark | Monokai Pro |  |
+| `monokai-soda` | Dark | Monokai Soda |  |
+| `monokai-ristretto` | Dark | Monokai Ristretto |  |
+| `ayu-dark` | Dark | Ayu Dark | `ayu` |
+| `ayu-mirage` | Dark | Ayu Mirage |  |
+| `ayu-light` | Light | Ayu Light |  |
+| `oxocarbon-dark` | Dark | Oxocarbon Dark | `oxocarbon` |
+| `oxocarbon-light` | Light | Oxocarbon Light |  |
+| `modus-vivendi` | Dark | Modus Vivendi |  |
+| `modus-operandi` | Light | Modus Operandi |  |
+| `melange-dark` | Dark | Melange Dark | `melange` |
+| `melange-light` | Light | Melange Light |  |
+| `sonokai` | Dark | Sonokai | `sonokai-default` |
+| `sonokai-atlantis` | Dark | Sonokai Atlantis |  |
+| `sonokai-andromeda` | Dark | Sonokai Andromeda |  |
+| `sonokai-shusia` | Dark | Sonokai Shusia |  |
+| `sonokai-maia` | Dark | Sonokai Maia |  |
+| `sonokai-espresso` | Dark | Sonokai Espresso |  |
+| `gruvbox-material-dark` | Dark | Gruvbox Material Dark | `gruvbox-material` |
+| `gruvbox-material-light` | Light | Gruvbox Material Light |  |
+| `poimandres` | Dark | Poimandres |  |
+| `vague` | Dark | Vague |  |
 | `github-dark` | Dark | GitHub Dark | |
 | `github-dark-default` | Dark | GitHub Dark Default | |
 | `github-dark-dimmed` | Dark | GitHub Dark Dimmed | |
@@ -196,7 +261,10 @@ GitHub Light and Light Default share the same terminal colors in the current plu
 The `Dotfiles GitHub *` files in `config/ghostty/themes/` contain the plugin's Normal foreground/background, visual selection background and 16 terminal slots from commit `c106c9472154d6b2c74b74565616b877ae8ed31d` (see `GITHUB-LICENSE`).
 Rex imports these files directly from the checkout.
 WezTerm and Ghostty/Macuake read the same palettes from the linked `~/.config/ghostty/themes/` directory, even if the terminal has similarly named built-ins.
-Link `config/ghostty` for WezTerm's GitHub selections even if you do not use Ghostty.
+Link `config/ghostty` for WezTerm's bundled selections even if you do not use Ghostty.
+The [additional palette sources](PALETTES.md) cover the 33 new choices, including all six Sonokai styles.
+On each participating machine deploy the matching checkout and reopen Neovim so MiniDeps can install the eight new theme plugins before browsing.
+The old macOS and Way Shell desktop scripts no longer inject Neovim commands, delete sockets or forward OS appearance changes over SSH.
 No running Neovim instance is needed to apply the terminal palettes.
 
 The two custom palettes preserve the existing foreground, background, cursor, and 16 ANSI colors.
@@ -205,7 +273,8 @@ Macuake currently forces libghostty's dark appearance branch, but choosing an ex
 ## Files and state
 
 - `config/terminal-themes/catalog.json`: shared inventory and terminal-specific names.
-- `config/terminal-themes/theme.py`: Python standard-library host selector and local Rex adapter.
+- `config/terminal-themes/theme.py`: Python standard-library host selector, diagnostics and local Rex adapter.
+- `config/terminal-themes/theme_picker.py`: fzf focus events, live selection and cancellation.
 - `config/terminal-themes/write-nvim-theme.sh`: local and remote editor state writer.
 - `config/terminal-themes/theme_transport.py` and `rex_apply_nvim.lua`: SSH and Rex editor delivery.
 - `config/nvim/lua/terminal_theme.lua`: startup, directory watcher, custom palettes and desktop fallback.
@@ -271,7 +340,8 @@ They never run a command on a remote machine or change a running Rex app.
 They cover catalog validation, aliases, all Fox choices, state/permission errors, rollback, missing adapters, SSH behavior, shell completion, and palette-relative shell roles.
 The Rex adapter tests mock client discovery, remote-target exclusion, and import refusal, so they never change a running app.
 With the GitHub Neovim plugin installed, the headless editor test compares all 11 native schemes against their bundled foreground, background and 16 ANSI slots.
-Headless integration tests exercise all 34 selections through the actual installed WezTerm and Ghostty CLIs when available.
+Picker tests exercise cancellation, interruption and final delivery order without targeting real applications.
+Headless integration tests exercise all 67 selections through the actual installed WezTerm and Ghostty CLIs when available.
 They are skipped with an explicit reason on machines without those binaries.
 The installed Pure and fast-syntax-highlighting integration is tested when Slimzsh is available, using an isolated cache that prevents secondary-theme downloads.
 
@@ -281,6 +351,7 @@ Macuake's reload control remains manual in this version.
 
 ## Scope
 
-Kitty, Alacritty, Bat, Fzf, Chatblade, K9s, Zed, Pi, and desktop themes are unchanged.
+The picker uses fzf without changing its global settings.
+Kitty, Alacritty, Bat, Chatblade, K9s, Zed, Pi, and desktop palettes are unchanged.
 Macuake's own tab-bar styling is unchanged.
 No Macuake app rebuild, new prompt framework, or third-party theme manager is required.
