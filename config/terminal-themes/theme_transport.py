@@ -45,15 +45,22 @@ def ssh_sockets(directory):
 def send_ssh(path, theme_id):
     # -S alone falls back to a new login if the master exits. Disable all
     # config and make the only possible fallback a local failing command.
-    run(["ssh", "-F", "/dev/null", "-S", path, "-o", "ControlMaster=no",
-         "-o", "ProxyCommand=/usr/bin/false", "-o", "BatchMode=yes", "-T", "-n",
-         "theme-mux", f"{HELPER} {theme_id}"])
-    return True
+    output = run(["ssh", "-F", "/dev/null", "-S", path, "-o", "ControlMaster=no",
+                  "-o", "ProxyCommand=/usr/bin/false", "-o", "BatchMode=yes", "-T", "-n",
+                  "theme-mux", f"{HELPER} {theme_id}"])
+    return helper_summary(output)
 
 
-def rex_json(*args):
+def helper_summary(output):
+    # Only display helper lines on success, not shell banners or terminal escapes.
+    lines = [line[len("Neovim: "):] for line in output.splitlines() if line.startswith("Neovim: ")]
+    return "".join(c for c in lines[-1] if c.isprintable()) if lines else "synced."
+
+
+def rex_json(*args, timeout=5):
     env = {k: v for k, v in os.environ.items() if not k.startswith("REX_")}
-    return json.loads(run(["rex", "--autostart=false", "--timeout=3s", *args, "--json"], env=env))
+    return json.loads(run(["rex", "--autostart=false", "--timeout=3s", *args, "--json"],
+                          env=env, timeout=timeout))
 
 
 def send_rex(host, label, theme_id):
@@ -72,10 +79,13 @@ def send_rex(host, label, theme_id):
         return False
     session = matches[0]["session_ids"][0]
     args = json.dumps({"command": ["sh", "-c", f"exec {HELPER} {theme_id}"]})
-    result = rex_json("-S", host, "do", "-s", session, str(REX_SCRIPT), "--args", args)
-    if result != {"exit_code": 0}:
-        raise ValueError(f"remote editor helper failed: {result}")
-    return True
+    # Allow time for the Lua script to collect output and close the block.
+    result = rex_json("-S", host, "do", "-s", session, str(REX_SCRIPT), "--args", args, timeout=12)
+    output = (result.get("output") or "").strip()
+    if result["exit_code"] != 0:
+        reason = result.get("error") or f"exit {result['exit_code']}"
+        raise ValueError(f"remote editor helper failed ({reason}): {output or 'no output'}")
+    return helper_summary(output)
 
 
 def relay(theme_id, state_dir, rex_label):
@@ -98,8 +108,9 @@ def relay(theme_id, state_dir, rex_label):
                 ok = False
         for job, target in jobs.items():
             try:
-                if job.result():
-                    print(f"Neovim: {target} synced.")
+                summary = job.result()
+                if summary:
+                    print(f"Neovim: {target}: {summary}")
             except errors as exc:
                 print(f"Neovim: {target}: {exc}", file=sys.stderr)
                 ok = False

@@ -1,0 +1,23 @@
+# projekt0n/github-nvim-theme: github_dark_default (MIT, see terminal-themes/GITHUB-LICENSE)
+background = #0d1117
+foreground = #e6edf3
+cursor-color = #e6edf3
+cursor-text = #0d1117
+selection-background = #17335a
+selection-foreground = #e6edf3
+palette = 0=#0d1117
+palette = 1=#ff7b72
+palette = 2=#3fb950
+palette = 3=#d29922
+palette = 4=#58a6ff
+palette = 5=#bc8cff
+palette = 6=#76e3ea
+palette = 7=#b1bac4
+palette = 8=#161b22
+palette = 9=#ffa198
+palette = 10=#56d364
+palette = 11=#e3b341
+palette = 12=#79c0ff
+palette = 13=#d2a8ff
+palette = 14=#b3f0ff
+palette = 15=#b1bac4

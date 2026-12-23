@@ -64,6 +64,36 @@ local function palette_config(entry, scheme)
 	}
 end
 
+-- The bundled GitHub schemes share a single palette file with Rex and Ghostty.
+-- Only parse the fixed hex-color subset used by these checked-in files.
+local function bundled_scheme(root, entry)
+	if not entry.ghostty:match('^Dotfiles GitHub [A-Za-z ]+$') then error('Invalid palette name') end
+	local path = root .. '/ghostty/themes/' .. entry.ghostty
+	watch(path)
+	local text = assert(read(path), 'Missing bundled palette: ' .. path)
+	local scheme = { ansi = {}, brights = {} }
+	local fields = {
+		foreground = 'foreground', background = 'background',
+		['cursor-color'] = 'cursor_bg', ['cursor-text'] = 'cursor_fg',
+		['selection-background'] = 'selection_bg', ['selection-foreground'] = 'selection_fg',
+	}
+	for line in text:gmatch('[^\r\n]+') do
+		local key, color = line:match('^([%a%-]+) = (#%x%x%x%x%x%x)$')
+		if fields[key] then scheme[fields[key]] = color end
+		local index, slot = line:match('^palette = (%d+)=(#%x%x%x%x%x%x)$')
+		if index then
+			local i = tonumber(index)
+			local bank = i < 8 and scheme.ansi or scheme.brights
+			bank[i % 8 + 1] = slot
+		end
+	end
+	for i = 1, 8 do
+		assert(scheme.ansi[i] and scheme.brights[i], 'Incomplete bundled palette: ' .. path)
+	end
+	assert(scheme.foreground and scheme.background, 'Missing foreground/background: ' .. path)
+	return scheme
+end
+
 function M.resolve(custom_schemes)
 	local root = env_path('XDG_CONFIG_HOME', wezterm.home_dir .. '/.config')
 	local state_root = env_path('XDG_STATE_HOME', wezterm.home_dir .. '/.local/state')
@@ -86,6 +116,9 @@ function M.resolve(custom_schemes)
 		for _, entry in ipairs(catalog.themes) do
 			if entry.id == current then
 				if entry.mode ~= 'dark' and entry.mode ~= 'light' then error('Invalid theme mode') end
+				if entry.bundled then
+					custom_schemes[entry.wezterm] = bundled_scheme(root, entry)
+				end
 				local scheme = (custom_schemes or {})[entry.wezterm]
 					or wezterm.color.get_builtin_schemes()[entry.wezterm]
 				if not scheme then error('WezTerm scheme unavailable: ' .. tostring(entry.wezterm)) end

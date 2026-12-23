@@ -3,12 +3,14 @@
 
 import argparse
 from contextlib import contextmanager
+import errno
 import fcntl
 import json
 import os
 from pathlib import Path
 import re
 import shutil
+import socket
 import stat
 import subprocess
 import sys
@@ -18,6 +20,7 @@ import theme_transport
 
 ROOT = Path(__file__).resolve().parent
 ID = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*\Z")
+SCHEME = re.compile(r"[a-z0-9]+(?:[-_][a-z0-9]+)*\Z")
 GHOSTTY_INCLUDE = "config-file = ?current-theme.conf"
 
 
@@ -43,7 +46,7 @@ def load_catalog(path=None):
             value = theme.get(key)
             if not isinstance(value, str) or not value or any(ord(c) < 32 for c in value):
                 raise ThemeError(f"Invalid {key} in theme catalog")
-        if not isinstance(theme.get("nvim"), str) or not ID.fullmatch(theme["nvim"]):
+        if not isinstance(theme.get("nvim"), str) or not SCHEME.fullmatch(theme["nvim"]):
             raise ThemeError(f"Invalid Neovim scheme for {theme['id']}")
         if theme.get("mode") not in ("dark", "light"):
             raise ThemeError(f"Invalid mode for {theme['id']}")
@@ -109,7 +112,16 @@ def selection_lock():
         yield
 
 
+def stale_socket(path):
+    # Confirm a failed RPC at the OS level, not by parsing localized nvim errors.
+    # A full listen queue, permission failure or timeout is not a stale socket.
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as probe:
+        probe.setblocking(False)
+        return probe.connect_ex(str(path)) in (errno.ECONNREFUSED, errno.ENOENT)
+
+
 def reload_editor(sock):
+    """Return True for success, False for an error, None for a stale socket."""
     # Never feed keys, interpolate a theme into an expression, or unlink a
     # socket. A busy editor may have missed the timeout but still be alive.
     try:
@@ -120,6 +132,8 @@ def reload_editor(sock):
         )
         if result.returncode == 0 and result.stdout.strip() == "1":
             return True
+        if result.returncode and stale_socket(sock):
+            return None
         detail = result.stderr.strip() or "scheme unavailable"
     except (OSError, subprocess.TimeoutExpired) as exc:
         detail = str(exc)
@@ -147,9 +161,14 @@ def apply_nvim(theme):
         return True
     # Scheme plugins may compile a shared cache on first use. Do not race
     # multiple editors creating or writing that cache on the same machine.
-    count = sum(reload_editor(sock) for sock in sockets)
-    print(f"Neovim: {count}/{len(sockets)} editors updated.")
-    return count == len(sockets)
+    results = [reload_editor(sock) for sock in sockets]
+    stale = results.count(None)
+    live = len(results) - stale
+    summary = f"{results.count(True)}/{live} editors updated" if live else "saved for startup; no live editors"
+    if stale:
+        summary += f"; skipped {stale} stale socket{'s' if stale != 1 else ''}"
+    print(f"Neovim: {summary}.")
+    return False not in results
 
 
 def adapters():
@@ -182,9 +201,10 @@ def validate_ghostty(theme):
     """Validate against installed resources when available, including custom files."""
     user_themes = config_home() / "ghostty/themes"
     installed_roots = [p for p in ghostty_theme_roots() if p.is_dir()]
-    if theme.get("custom"):
+    if theme.get("custom") or theme.get("bundled"):
         if not (user_themes / theme["ghostty"]).is_file():
-            raise ThemeError(f"Custom Ghostty palette is missing: {user_themes / theme['ghostty']}")
+            kind = "Custom" if theme.get("custom") else "Bundled"
+            raise ThemeError(f"{kind} Ghostty palette is missing: {user_themes / theme['ghostty']}")
     elif any((p / theme["ghostty"]).is_file() for p in installed_roots):
         return
     elif any(p != user_themes for p in installed_roots):
@@ -193,6 +213,11 @@ def validate_ghostty(theme):
 
 
 def rex_palette(theme):
+    if theme.get("bundled"):
+        path = ROOT.parent / "ghostty/themes" / theme["ghostty"]
+        if not path.is_file():
+            raise ThemeError(f"Bundled Rex palette is missing: {path}")
+        return path.resolve()
     for root in (*ghostty_theme_roots(), Path("/Applications/Macuake.app/Contents/Resources/ghostty/themes")):
         path = root / theme["ghostty"]
         if path.is_file():
@@ -356,11 +381,12 @@ def main(argv=None):
                 for name in [entry["id"], *entry.get("aliases", [])]:
                     print(f"{name}:{entry['name']} ({entry['mode']})")
         elif args.action == "list":
-            print(f"{'ID':<22} {'MODE':<6} DESCRIPTION")
+            width = max(len(entry['id']) for entry in themes)
+            print(f"{'ID':<{width}} {'MODE':<6} DESCRIPTION")
             for theme in themes:
                 aliases = ", ".join(theme.get("aliases", []))
                 suffix = f" (alias: {aliases})" if aliases else ""
-                print(f"{theme['id']:<22} {theme['mode']:<6} {theme['description']}{suffix}")
+                print(f"{theme['id']:<{width}} {theme['mode']:<6} {theme['description']}{suffix}")
         elif args.action == "set":
             if args.id not in lookup:
                 raise ThemeError(f"Unknown theme: {args.id!r}. Run theme list for available IDs.")

@@ -127,12 +127,25 @@ class ThemeTests(unittest.TestCase):
         self.assertIn("background = #2d353b\n", palette.read_text())
         self.assertEqual(sum(line.startswith("palette = ") for line in palette.read_text().splitlines()), 16)
 
-    def test_catalog_has_23_choices_and_all_foxes(self):
-        self.assertEqual(len(self.themes), 23)
+    def test_catalog_has_34_choices_and_all_foxes(self):
+        self.assertEqual(len(self.themes), 34)
         for name in ("nightfox", "dayfox", "dawnfox", "duskfox", "nordfox", "terafox", "carbonfox"):
             self.assertEqual(self.lookup[name]["id"], name)
         self.assertEqual(self.lookup["catppuccin"]["id"], "catppuccin-mocha")
         self.assertEqual(self.lookup["custom"]["id"], "custom-dark")
+
+    def test_github_variants_use_bundled_palettes_and_native_schemes(self):
+        names = {f"github-{mode}{suffix}" for mode in ("dark", "light")
+                 for suffix in ("", "-default", "-colorblind", "-high-contrast", "-tritanopia")}
+        names.add("github-dark-dimmed")
+        self.assertEqual(names, {entry["id"] for entry in self.themes if entry["id"].startswith("github-")})
+        for name in names:
+            entry = self.lookup[name]
+            self.assertEqual(entry["nvim"], name.replace("-", "_"))
+            self.assertEqual(entry["mode"], name.split("-")[1])
+            self.assertFalse(entry.get("custom"))
+            self.assertEqual(theme.rex_palette(entry), ROOT.parent / "ghostty/themes" / entry["ghostty"])
+            self.assertIn(name + ":", self.run_cli("_complete")[1])
 
     def test_list_and_completion_do_not_write(self):
         status, out, err = self.run_cli("list")
@@ -185,8 +198,9 @@ class ThemeTests(unittest.TestCase):
         custom = config.parent / "themes"
         custom.mkdir()
         for entry in self.themes:
-            if entry.get("custom"):
-                (custom / entry["ghostty"]).write_text("background = #22272e\n")
+            if entry.get("custom") or entry.get("bundled"):
+                palette = ROOT.parent / "ghostty/themes" / entry["ghostty"]
+                (custom / entry["ghostty"]).write_bytes(palette.read_bytes())
             with self.subTest(entry=entry["id"]):
                 status, _, err = self.run_cli("set", entry["id"])
                 self.assertEqual((status, err), (0, ""))

@@ -38,6 +38,8 @@ theme current             # saved choice, not an assertion about live GUI colors
 theme set everforest
 theme set carbonfox
 theme set dawnfox
+theme set github-dark-dimmed
+theme set github-light-high-contrast
 theme set custom-dark
 theme set custom-light
 ```
@@ -107,7 +109,8 @@ The dotfiles preferences action now disables that setting, but reapplying the en
 `theme set` updates every owned `~/.cache/nvim/nvim-*.sock` on the receiving account, including background editors started through the `nvim` and `vim` aliases.
 Editors without a matching socket only pick up the choice on startup.
 The helper uses `--remote-expr` rather than sending keystrokes, so it does not leave Insert mode to apply a scheme.
-It never deletes sockets on errors.
+If an RPC fails and the OS confirms the socket disappeared or refused the connection, the helper counts it as stale and skips it without deleting it.
+For example, `Neovim: Rex louis@linux: 3/3 editors updated; skipped 7 stale sockets.` means all reachable editors applied the theme.
 Busy editors, missing plugins and unavailable hosts can cause a partial update and a nonzero exit status without rolling back the saved palette.
 Retry the same selection after resolving the problem.
 
@@ -121,6 +124,7 @@ This can contact servers even if no session is attached, using Rex's own transpo
 Only servers with a connected Mac app matching the local client's label and an attached session receive the helper.
 Keep client labels unique and consistent between servers.
 One detached block runs the helper per matching host, without opening a tab, moving focus or sending text to a pane.
+Rex captures the helper summary or error before closing that block.
 This requires Rex Remote Control for the local import and the Rex server's terminal block API on the remote host.
 
 **Ordinary SSH:** Open a new local Zsh or source `~/zsh.d/ssh.sh` and reconnect using `ssh [user@]host` or `s [user@]host`.
@@ -159,6 +163,17 @@ After connecting a previously offline host, repeat `theme set` to push the lates
 | `dracula` | Dark | Dracula | |
 | `one-dark` | Dark | One Dark representative | `onedark` |
 | `solarized-dark` | Dark | Solarized Dark | `solarized` |
+| `github-dark` | Dark | GitHub Dark | |
+| `github-dark-default` | Dark | GitHub Dark Default | |
+| `github-dark-dimmed` | Dark | GitHub Dark Dimmed | |
+| `github-dark-high-contrast` | Dark | GitHub Dark High Contrast | |
+| `github-dark-colorblind` | Dark | GitHub Dark Colorblind | |
+| `github-dark-tritanopia` | Dark | GitHub Dark Tritanopia | |
+| `github-light` | Light | GitHub Light | |
+| `github-light-default` | Light | GitHub Light Default | |
+| `github-light-high-contrast` | Light | GitHub Light High Contrast | |
+| `github-light-colorblind` | Light | GitHub Light Colorblind | |
+| `github-light-tritanopia` | Light | GitHub Light Tritanopia | |
 | `nightfox` | Dark | Nightfox | |
 | `dayfox` | Light | Dayfox | |
 | `dawnfox` | Light | Dawnfox | |
@@ -167,7 +182,17 @@ After connecting a previously offline host, repeat `theme set` to push the lates
 | `terafox` | Dark | Terafox | |
 | `carbonfox` | Dark | Carbonfox | |
 
-The entire seven-variant Nightfox family is included.
+All 11 variants from `projekt0n/github-nvim-theme` are included, along with the seven Nightfox variants.
+The GitHub IDs use hyphens in the CLI and underscores in Neovim, e.g. `github-dark-default` selects `github_dark_default`.
+Both GitHub “Default” variants come from the plugin, not Neovim's built-in themes.
+GitHub Light and Light Default share the same terminal colors in the current plugin version but select distinct editor schemes.
+
+The `Dotfiles GitHub *` files in `config/ghostty/themes/` contain the plugin's Normal foreground/background, visual selection background and 16 terminal slots from commit `c106c9472154d6b2c74b74565616b877ae8ed31d` (see `GITHUB-LICENSE`).
+Rex imports these files directly from the checkout.
+WezTerm and Ghostty/Macuake read the same palettes from the linked `~/.config/ghostty/themes/` directory, even if the terminal has similarly named built-ins.
+Link `config/ghostty` for WezTerm's GitHub selections even if you do not use Ghostty.
+No running Neovim instance is needed to apply the terminal palettes.
+
 The two custom palettes preserve the existing foreground, background, cursor, and 16 ANSI colors.
 Macuake currently forces libghostty's dark appearance branch, but choosing an explicit light theme here still works without modifying the app.
 
@@ -236,7 +261,8 @@ The editor tests use disposable headless servers with installed MiniDeps plugins
 They never run a command on a remote machine or change a running Rex app.
 They cover catalog validation, aliases, all Fox choices, state/permission errors, rollback, missing adapters, SSH behavior, shell completion, and palette-relative shell roles.
 The Rex adapter tests mock client discovery, remote-target exclusion, and import refusal, so they never change a running app.
-Headless integration tests exercise all 23 selections through the actual installed WezTerm and Ghostty CLIs when available.
+With the GitHub Neovim plugin installed, the headless editor test compares all 11 native schemes against their bundled foreground, background and 16 ANSI slots.
+Headless integration tests exercise all 34 selections through the actual installed WezTerm and Ghostty CLIs when available.
 They are skipped with an explicit reason on machines without those binaries.
 The installed Pure and fast-syntax-highlighting integration is tested when Slimzsh is available, using an isolated cache that prevents secondary-theme downloads.
 

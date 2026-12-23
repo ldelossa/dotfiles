@@ -26,6 +26,7 @@ class WezTermTests(unittest.TestCase):
         self.current = self.state / "terminal-themes/current"
         self.current.parent.mkdir(parents=True)
         (self.config / "terminal-themes").mkdir(parents=True)
+        shutil.copytree(REPO / "config/ghostty/themes", self.config / "ghostty/themes")
         self.catalog = json.loads((THEME_DIR / "catalog.json").read_text())
         (self.config / "terminal-themes/catalog.json").write_text(json.dumps(self.catalog))
         self.env = {**os.environ, "HOME": str(self.home), "XDG_CONFIG_HOME": str(self.config),
