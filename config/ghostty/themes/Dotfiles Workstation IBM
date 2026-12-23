@@ -1,0 +1,23 @@
+# Workstation IBM: Warm charcoal, beige keycaps and muted corporate blue
+background = #292724
+foreground = #e1d5bc
+cursor-color = #ebd7aa
+cursor-text = #292724
+selection-background = #394f68
+selection-foreground = #f2e6ca
+palette = 0=#393632
+palette = 1=#c88c7c
+palette = 2=#b3b893
+palette = 3=#cdae81
+palette = 4=#86a8ca
+palette = 5=#b79a91
+palette = 6=#88b2b2
+palette = 7=#e1d5bc
+palette = 8=#9f998d
+palette = 9=#e0a08b
+palette = 10=#cdd0a1
+palette = 11=#e8c793
+palette = 12=#a9c7e5
+palette = 13=#d2b4a7
+palette = 14=#afcdc4
+palette = 15=#f2e6ca

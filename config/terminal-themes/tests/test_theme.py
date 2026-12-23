@@ -128,8 +128,8 @@ class ThemeTests(unittest.TestCase):
         self.assertIn("background = #2d353b\n", palette.read_text())
         self.assertEqual(sum(line.startswith("palette = ") for line in palette.read_text().splitlines()), 16)
 
-    def test_catalog_has_67_choices_and_all_foxes(self):
-        self.assertEqual(len(self.themes), 67)
+    def test_catalog_has_72_choices_and_all_foxes(self):
+        self.assertEqual(len(self.themes), 72)
         for name in ("nightfox", "dayfox", "dawnfox", "duskfox", "nordfox", "terafox", "carbonfox"):
             self.assertEqual(self.lookup[name]["id"], name)
         self.assertEqual(self.lookup["catppuccin"]["id"], "catppuccin-mocha")
@@ -137,7 +137,7 @@ class ThemeTests(unittest.TestCase):
 
     def test_all_bundled_variants_have_complete_terminal_palettes(self):
         bundled = [e for e in self.themes if e.get('bundled')]
-        self.assertEqual(len(bundled), 44)
+        self.assertEqual(len(bundled), 49)
         self.assertEqual({e['sonokai_style'] for e in bundled if e['nvim'] == 'sonokai'},
                          {'default', 'atlantis', 'andromeda', 'shusia', 'maia', 'espresso'})
         for entry in bundled:

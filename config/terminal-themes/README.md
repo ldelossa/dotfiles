@@ -181,12 +181,28 @@ Check that all three editors change without losing input mode or focus.
 Use `:echo g:colors_name` and `:set background?` to confirm `dawnfox` and `light` in each editor and a new one.
 After connecting a previously offline host, run `theme sync` to push the latest choice.
 
+## Workstation
+
+Run `theme pick` and type `workstation` to compare five original dark schemes inspired by 1990s workstations.
+For an editor-only preview, try `:colorscheme workstation-ibm` in Neovim.
+This does not write a selection.
+Use `:lua require("terminal_theme").reload()` to return to the saved theme.
+
+Each scheme reads the same file in `config/ghostty/themes` as the terminal adapters.
+Neovim uses the existing mini.base16 integration for UI and plugin highlights, with dedicated Vim syntax, Tree-sitter, LSP and diagnostic groups in `config/nvim/lua/workstation.lua`.
+Brick red marks errors, steel blue marks functions, teal marks types, and sage marks strings.
+
 ## Inventory
 
 | ID | Appearance | Family / variant | Aliases |
 |---|---|---|---|
 | `custom-dark` | Dark | Existing custom palette | `custom` |
 | `custom-light` | Light | Existing custom palette | |
+| `workstation` | Dark | Graphite, ivory keycaps and dusty steel blue | |
+| `workstation-solaris` | Dark | Blue spruce, sun-faded teal and pale sandstone | |
+| `workstation-irix` | Dark | Granite slate, smoky indigo and aluminum | |
+| `workstation-nt` | Dark | Deep navy, control-panel gray and file-folder yellow | |
+| `workstation-ibm` | Dark | Warm charcoal, beige keycaps and muted corporate blue | |
 | `monokai` | Dark | Monokai Classic representative | |
 | `everforest` | Dark | Everforest Dark Medium | `everforest-dark-medium` |
 | `everforest-light` | Light | Everforest Light Medium | `everforest-light-medium` |
@@ -341,7 +357,7 @@ They cover catalog validation, aliases, all Fox choices, state/permission errors
 The Rex adapter tests mock client discovery, remote-target exclusion, and import refusal, so they never change a running app.
 With the GitHub Neovim plugin installed, the headless editor test compares all 11 native schemes against their bundled foreground, background and 16 ANSI slots.
 Picker tests exercise cancellation, interruption and final delivery order without targeting real applications.
-Headless integration tests exercise all 67 selections through the actual installed WezTerm and Ghostty CLIs when available.
+Headless integration tests exercise all 72 selections through the actual installed WezTerm and Ghostty CLIs when available.
 They are skipped with an explicit reason on machines without those binaries.
 The installed Pure and fast-syntax-highlighting integration is tested when Slimzsh is available, using an isolated cache that prevents secondary-theme downloads.
 

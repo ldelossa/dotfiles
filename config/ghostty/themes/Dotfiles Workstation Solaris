@@ -1,0 +1,23 @@
+# Workstation Solaris: Blue spruce, sun-faded teal and pale sandstone
+background = #17292e
+foreground = #d6d6be
+cursor-color = #ebd6a4
+cursor-text = #17292e
+selection-background = #345962
+selection-foreground = #efebd4
+palette = 0=#233b40
+palette = 1=#d58875
+palette = 2=#a6c492
+palette = 3=#d4ac72
+palette = 4=#7dacc6
+palette = 5=#b49ba8
+palette = 6=#78bfb6
+palette = 7=#d6d6be
+palette = 8=#8b9f9e
+palette = 9=#e4a288
+palette = 10=#c0d5ad
+palette = 11=#edc883
+palette = 12=#a5cbe0
+palette = 13=#cfafbb
+palette = 14=#9fdbcd
+palette = 15=#efebd4

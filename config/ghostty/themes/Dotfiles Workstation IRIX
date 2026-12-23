@@ -1,0 +1,23 @@
+# Workstation IRIX: Granite slate, smoky indigo and aluminum
+background = #292b37
+foreground = #d4d4ce
+cursor-color = #e4debf
+cursor-text = #292b37
+selection-background = #494f72
+selection-foreground = #e7e8e5
+palette = 0=#363948
+palette = 1=#cd9092
+palette = 2=#a6beac
+palette = 3=#cab28b
+palette = 4=#9da8d7
+palette = 5=#be9dac
+palette = 6=#86babb
+palette = 7=#d4d4ce
+palette = 8=#979aa9
+palette = 9=#e3aaad
+palette = 10=#c1d4be
+palette = 11=#e1cb9f
+palette = 12=#bcc9e3
+palette = 13=#d2b6c6
+palette = 14=#a8d0d1
+palette = 15=#e7e8e5

@@ -1,0 +1,23 @@
+# Workstation NT: Deep navy, control-panel gray and file-folder yellow
+background = #111f37
+foreground = #d3d5cd
+cursor-color = #f3e3ac
+cursor-text = #111f37
+selection-background = #244b80
+selection-foreground = #f0f0de
+palette = 0=#22324b
+palette = 1=#d58780
+palette = 2=#92b695
+palette = 3=#d9b979
+palette = 4=#83abe0
+palette = 5=#b797b8
+palette = 6=#7fb9c9
+palette = 7=#d3d5cd
+palette = 8=#8796ab
+palette = 9=#e69f93
+palette = 10=#acd2af
+palette = 11=#ecd39b
+palette = 12=#b3cff0
+palette = 13=#ccb3ce
+palette = 14=#a1d3dc
+palette = 15=#f0f0de

@@ -1,0 +1,23 @@
+# Workstation: Graphite, ivory keycaps and dusty steel blue
+background = #202326
+foreground = #d4cebc
+cursor-color = #e2d8bc
+cursor-text = #202326
+selection-background = #354e66
+selection-foreground = #ece6d6
+palette = 0=#303538
+palette = 1=#bc8580
+palette = 2=#a6b39a
+palette = 3=#c4ad87
+palette = 4=#829db8
+palette = 5=#ad98a1
+palette = 6=#91b0af
+palette = 7=#d4cebc
+palette = 8=#90948e
+palette = 9=#d39d92
+palette = 10=#bfc8ae
+palette = 11=#dcc59f
+palette = 12=#a9bdcc
+palette = 13=#c3afb6
+palette = 14=#abccc5
+palette = 15=#ece6d6

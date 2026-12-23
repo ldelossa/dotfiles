@@ -27,17 +27,11 @@ end
 
 local function custom(entry)
 	-- Generate UI shades, but use the original six syntax accents verbatim.
-	local colors = {}
-	local root = vim.fs.dirname(vim.fs.dirname(vim.fn.resolve(catalog)))
-	for _, line in ipairs(vim.fn.readfile(root .. "/ghostty/themes/" .. entry.ghostty)) do
-		local key, value = line:match("^palette%s*=%s*(%d+)%s*=%s*(#%x+)")
-		if not key then key, value = line:match("^(%a+)%s*=%s*(#%x+)") end
-		if key then colors[key] = value end
-	end
+	local colors = require("terminal_palette").read(entry.ghostty)
 	local base16 = require("mini.base16")
 	local palette = base16.mini_palette(colors.background, colors.foreground)
 	for index, role in ipairs({ "base08", "base0B", "base0A", "base0D", "base0E", "base0C" }) do
-		palette[role] = colors[tostring(index)]
+		palette[role] = colors[index]
 	end
 	vim.cmd("highlight clear")
 	base16.setup({ palette = palette })

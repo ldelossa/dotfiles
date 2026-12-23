@@ -181,6 +181,53 @@ io.stdout:write(vim.json.encode(palettes))
                 sep = "=" if key.startswith("palette") else " = "
                 self.assertIn(key + sep + value.lower(), lines, name)
 
+    def test_workstation_syntax_and_terminal_parity(self):
+        script = r'''
+local state = vim.env.XDG_STATE_HOME .. '/terminal-themes'
+vim.fn.mkdir(state, 'p')
+local function color(group, attr)
+    local hl = vim.api.nvim_get_hl(0, {name = group, link = false})
+    return ('#%06x'):format(assert(hl[attr or 'fg'], group))
+end
+vim.o.background = 'light'
+for _, suffix in ipairs({'', '-solaris', '-irix', '-nt', '-ibm'}) do
+    local id = 'workstation' .. suffix
+    vim.fn.writefile({id}, state .. '/nvim')
+    assert(require('terminal_theme').reload() and vim.g.colors_name == id, id)
+    assert(vim.o.background == 'dark')
+    local name = 'Dotfiles Workstation' .. suffix:gsub('-', ' '):upper()
+    if suffix == '-solaris' then name = 'Dotfiles Workstation Solaris' end
+    local c = require('terminal_palette').read(name)
+    assert(color('Normal') == c.foreground and color('Normal', 'bg') == c.background)
+    assert(color('Visual', 'bg') == c['selection-background'])
+    assert(color('Cursor', 'bg') == c['cursor-color'])
+    for _, group in ipairs({
+        'SignColumn', 'CursorLineSign', 'FoldColumn', 'CursorLineFold',
+        'LineNr', 'LineNrAbove', 'LineNrBelow', 'CursorLineNr',
+        'GitSignsAdd', 'GitSignsChange', 'GitSignsDelete', 'GitSignsUntracked',
+        'DiagnosticSignError', 'DiagnosticSignWarn', 'DiagnosticSignInfo',
+        'DiagnosticSignHint', 'DiagnosticSignOk',
+    }) do assert(color(group, 'bg') == c.background, id .. ': ' .. group) end
+    for _, group in ipairs({'ColorColumn', 'CursorLine', 'DiagnosticFloatingError'}) do
+        assert(color(group, 'bg') == c[0], id .. ': ' .. group)
+    end
+    for i = 0, 15 do assert(vim.g['terminal_color_' .. i] == c[i], id .. ' slot ' .. i) end
+    for group, slot in pairs({
+        Comment = 8, Keyword = 4, Function = 12, String = 2, Type = 6, Constant = 3,
+        ['@keyword.return'] = 4, ['@function.method.call'] = 12, ['@variable.parameter'] = 11,
+        ['@type.builtin'] = 6, ['@string'] = 2, ['@number'] = 3, ['@variable.member'] = 14,
+        ['@lsp.type.method'] = 12, ['@lsp.type.struct'] = 6, ['@lsp.type.property'] = 14,
+        DiagnosticError = 1, DiagnosticWarn = 11, DiagnosticSignError = 1, DiagnosticSignWarn = 11,
+        GitSignsAdd = 2, GitSignsChange = 4, GitSignsDelete = 1, CursorLineNr = 11,
+    }) do assert(color(group) == c[slot], id .. ': ' .. group) end
+end
+io.stdout:write('ok')
+'''
+        cmd = ["nvim", "--headless", "-u", "NONE", "-i", "NONE", "-n", "--cmd",
+               "set termguicolors rtp^=" + ",".join(map(str, RUNTIME)), "-c", "lua " + script, "-c", "qa"]
+        result = subprocess.run(cmd, env=self.env, capture_output=True, text=True, timeout=10)
+        self.assertEqual(result.stdout, "ok", result.stderr)
+
     def test_focus_and_resume_reconcile_before_file_events_are_processed(self):
         script = r'''
 local theme = require('terminal_theme')
@@ -206,6 +253,7 @@ io.stdout:write('ok')
         editors = [self.editor("nightfox:dark"), self.editor("nightfox:dark")]
         for name, expected in [("carbonfox", "carbonfox:dark"), ("dawnfox", "dawnfox:light"),
                                ("custom-dark", "custom-dark:dark"), ("custom-light", "custom-light:light"),
+                               ("workstation-ibm", "workstation-ibm:dark"), ("workstation", "workstation:dark"),
                                ("everforest", "everforest:dark"), ("everforest-light", "everforest:light")]:
             result = subprocess.run(["bash", str(ROOT / "write-nvim-theme.sh"), name], env=self.env,
                                     capture_output=True, text=True, timeout=6)
