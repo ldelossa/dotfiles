@@ -56,7 +56,7 @@ No initial palette is selected by installation or by the test suite.
 2. Update the dedicated Ghostty include when a managed local Ghostty config is present.
 3. Save the canonical ID in local user state.
 4. Import and select the matching palette in a running local Rex app when the Rex adapter is available.
-5. Save the editor selection and reload local Neovim sockets, then notify eligible remote accounts from the host.
+5. Write the local Neovim selection and deliver the same ID to eligible remote accounts.
 6. Request WezTerm's normal automatic config reload by updating its main config file's timestamp, without rewriting its contents.
 7. Explain that Macuake needs its existing reload control.
 
@@ -101,20 +101,26 @@ If you run a GUI terminal on that node separately, its own local config may use 
 
 Use the same checkout on each participating machine, including `config/ghostty/themes` for the two custom palettes.
 Link `~/.config/nvim` and `~/.config/terminal-themes` on each machine, or use the equivalent `$XDG_CONFIG_HOME` paths.
-Make sure `python3` and `nvim` are on the remote command PATH, not just in an interactive alias.
-Start Neovim once on each machine to let MiniDeps install the native schemes, then reopen editors started before this update.
+Update the checkout on both ends, then restart existing editors once to load the watcher.
+Only the host selector needs Python 3.
+The receiver uses Bash and standard Unix utilities, not Python, a Neovim CLI or a running editor.
 On the Mac, disable **Settings > Terminal > Colors > Force Theme Palette for Text** to preserve RGB syntax colors.
 The dotfiles preferences action now disables that setting, but reapplying the entire action also changes other preferences and imports Nord.
 
-`theme set` updates every owned `~/.cache/nvim/nvim-*.sock` on the receiving account, including background editors started through the `nvim` and `vim` aliases.
-Editors without a matching socket only pick up the choice on startup.
-The helper uses `--remote-expr` rather than sending keystrokes, so it does not leave Insert mode to apply a scheme.
-If an RPC fails and the OS confirms the socket disappeared or refused the connection, the helper counts it as stale and skips it without deleting it.
-For example, `Neovim: Rex louis@linux: 3/3 editors updated; skipped 7 stale sockets.` means all reachable editors applied the theme.
-Busy editors, missing plugins and unavailable hosts can cause a partial update and a nonzero exit status without rolling back the saved palette.
-Retry the same selection after resolving the problem.
+The host and both remote transports invoke `bash …/terminal-themes/write-nvim-theme.sh <canonical-id>`.
+It checks the ID against the receiving catalog, then atomically replaces the local `terminal-themes/nvim` file in the state directory.
+It never changes a remote terminal selection or forwards an update.
+The state directory must be the same for the receiving command and the editor on that machine.
+No file is shared between machines.
 
-Incoming `_apply-nvim` calls change only the account's editor state, never its terminal selection, and cannot relay further.
+Each editor watches the directory through libuv, not the file inode replaced by the writer.
+It reads the latest ID after a burst of notifications and checks again on focus and resume in case an event was missed.
+No polling, editor socket discovery or per-editor RPC is involved.
+This covers editors launched by Rex session restore or a program invoking Neovim directly as well as shell aliases.
+`Neovim: Rex louis@linux: saved carbonfox.` confirms the remote write, not that every editor has repainted.
+Scheme load errors appear in the affected editor.
+Use `:lua require("terminal_theme").reload()` to retry a scheme in that editor.
+
 The most recent selection wins across all sessions of that account, even sessions from another laptop.
 New editors read `terminal-themes/nvim`, falling back to `terminal-themes/current` from older installations, then the existing desktop light/dark preference if neither exists.
 The catalog names the native scheme alongside `mode`; the two custom choices use mini.base16 with the original Ghostty accents.
@@ -199,9 +205,10 @@ Macuake currently forces libghostty's dark appearance branch, but choosing an ex
 ## Files and state
 
 - `config/terminal-themes/catalog.json`: shared inventory and terminal-specific names.
-- `config/terminal-themes/theme.py`: Python standard-library selector, local Rex adapter and editor-only receiver.
+- `config/terminal-themes/theme.py`: Python standard-library host selector and local Rex adapter.
+- `config/terminal-themes/write-nvim-theme.sh`: local and remote editor state writer.
 - `config/terminal-themes/theme_transport.py` and `rex_apply_nvim.lua`: SSH and Rex editor delivery.
-- `config/nvim/lua/terminal_theme.lua`: startup, RPC reload, custom palettes and desktop fallback.
+- `config/nvim/lua/terminal_theme.lua`: startup, directory watcher, custom palettes and desktop fallback.
 - `zsh.d/ssh.sh`: interactive control socket registration.
 - `config/terminal-themes/rex-palettes/Everforest Dark Medium`: Rex-only fallback for Everforest Dark Medium.
 - `config/wezterm/terminal_theme.lua`: read-only WezTerm selection and palette-derived chrome.
@@ -223,7 +230,8 @@ ${XDG_CONFIG_HOME:-$HOME/.config}/ghostty/current-theme.conf
 
 The selected ID is not tracked by Git.
 The generated Ghostty include is ignored, including when `~/.config/ghostty` is a symlink into this checkout.
-Writes are serialized with a local lock and use staged files plus atomic replacement.
+The host selector serializes its writes with a local lock.
+The Bash writer uses a same-directory temporary file and atomic rename, so independent receivers never expose partial contents.
 On an ordinary state-write failure, the previous Ghostty include is restored where possible.
 A failure to restore or request reload is reported explicitly rather than presented as a successful live switch.
 Unexpected managed-file symlinks are refused.
@@ -250,6 +258,7 @@ From the repository root:
 
 ```sh
 PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s config/terminal-themes/tests -v
+bash -n config/terminal-themes/write-nvim-theme.sh
 for file in zshrc zsh.d/zsh.sh zsh.d/theme.sh zsh.d/palette.sh zsh.d/ssh.sh; do
     zsh -n "$file" || break
 done
@@ -257,7 +266,7 @@ git diff --check
 ```
 
 Tests use temporary HOME/XDG directories for state-changing operations.
-The editor tests use disposable headless servers with installed MiniDeps plugins, a fake SSH executable, and mocked remote transports.
+The editor tests use disposable headless processes without the socket alias with installed MiniDeps plugins, a fake SSH executable, and mocked remote transports.
 They never run a command on a remote machine or change a running Rex app.
 They cover catalog validation, aliases, all Fox choices, state/permission errors, rollback, missing adapters, SSH behavior, shell completion, and palette-relative shell roles.
 The Rex adapter tests mock client discovery, remote-target exclusion, and import refusal, so they never change a running app.

@@ -100,9 +100,7 @@ local function is_prefer_light_theme()
 	end
 end
 
-if theme.reload() == nil then
-	theme.desktop(is_prefer_light_theme() and "light" or "dark")
-end
+theme.setup(is_prefer_light_theme)
 
 -- This forces the use of OSC 52 which allows Neovim to 'forward' copy and paste
 -- commands via the terminal.

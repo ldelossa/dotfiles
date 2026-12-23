@@ -11,7 +11,7 @@ import sys
 
 
 # Only the validated canonical ID is appended. The remote shell expands XDG.
-HELPER = 'python3 "${XDG_CONFIG_HOME:-$HOME/.config}/terminal-themes/theme.py" _apply-nvim'
+HELPER = 'bash "${XDG_CONFIG_HOME:-$HOME/.config}/terminal-themes/write-nvim-theme.sh"'
 REX_SCRIPT = Path(__file__).with_name("rex_apply_nvim.lua")
 
 

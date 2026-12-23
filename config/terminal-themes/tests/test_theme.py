@@ -49,7 +49,8 @@ class ThemeTests(unittest.TestCase):
     def configure_rex(self):
         (self.config / "rex").mkdir(parents=True)
         (self.config / "rex/init.lua").symlink_to(ROOT.parent / "rex/init.lua")
-        for patch in (mock.patch.object(theme.sys, "platform", "darwin"),
+        for patch in (mock.patch.object(theme, "apply_nvim"),
+                      mock.patch.object(theme.sys, "platform", "darwin"),
                       mock.patch.object(theme.shutil, "which", return_value="/bin/rex")):
             patch.start()
             self.addCleanup(patch.stop)
@@ -240,6 +241,10 @@ class ThemeTests(unittest.TestCase):
         self.assertIn("Custom Ghostty palette is missing", err)
         self.assertFalse(self.state.exists())
 
+    def write_editor(self, *args):
+        return subprocess.run(["bash", str(ROOT / "write-nvim-theme.sh"), *args],
+                              text=True, capture_output=True, timeout=5)
+
     def test_editor_helper_does_not_change_terminal_or_relay(self):
         _, ghostty = self.configure_adapters()
         with mock.patch.object(theme.theme_transport, "relay") as relay, \
@@ -249,11 +254,16 @@ class ThemeTests(unittest.TestCase):
             relay.assert_called_once_with("catppuccin-mocha", current.parent, False)
             include = ghostty.parent / "current-theme.conf"
             before = include.read_bytes()
-            self.assertEqual(self.run_cli("_apply-nvim", "dawnfox")[0], 0)
+            state = current.with_name("nvim")
+            self.assertEqual(state.read_text(), "catppuccin-mocha\n")
+            inode = state.stat().st_ino
+            self.assertEqual(self.write_editor("dawnfox").returncode, 0)
+            self.assertNotEqual(inode, state.stat().st_ino)
+            self.assertEqual(state.stat().st_mode & 0o777, 0o600)
             self.assertEqual(current.read_text(), "catppuccin-mocha\n")
             self.assertEqual(include.read_bytes(), before)
-            for bad in ["catppuccin", "nord; echo bad", "../nord"]:
-                self.assertEqual(self.run_cli("_apply-nvim", bad)[0], 1)
+            for args in [[], ["nord", "extra"], ["catppuccin"], ["nord; echo bad"], ["../nord"], ["unknown"]]:
+                self.assertNotEqual(self.write_editor(*args).returncode, 0)
             self.assertEqual(current.with_name("nvim").read_text(), "dawnfox\n")
             self.assertEqual(relay.call_count, 1)
             self.assertEqual(rex.call_count, 1)
@@ -264,7 +274,7 @@ class ThemeTests(unittest.TestCase):
         target = self.home / "untouched"
         target.write_text("original")
         path.symlink_to(target)
-        self.assertEqual(self.run_cli("_apply-nvim", "nord")[0], 1)
+        self.assertEqual(self.write_editor("nord").returncode, 1)
         self.assertEqual(target.read_text(), "original")
 
     def test_ssh_is_explicitly_local(self):

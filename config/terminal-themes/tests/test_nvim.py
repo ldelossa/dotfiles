@@ -29,28 +29,20 @@ class TransportTests(unittest.TestCase):
         with mock.patch.object(transport, "rex_json", return_value={"clients": [app, app]}):
             with self.assertRaisesRegex(ValueError, "ambiguous"):
                 transport.send_rex("server", "mac", "carbonfox")
-        summary = "3/3 editors updated; skipped 7 stale sockets."
+        summary = "saved carbonfox."
         success = {"exit_code": 0, "output": f"banner\nNeovim: {summary}\n"}
         with mock.patch.object(transport, "rex_json", side_effect=[{"clients": [app]}, success]) as rex:
             self.assertEqual(transport.send_rex("server", "mac", "carbonfox"), summary)
             args = rex.call_args.args
             self.assertEqual(args[:5], ("-S", "server", "do", "-s", "s1"))
             command = json.loads(args[-1])["command"]
-            self.assertTrue(command[-1].endswith(" _apply-nvim carbonfox"))
+            self.assertEqual(command[-1], 'exec bash "${XDG_CONFIG_HOME:-$HOME/.config}/terminal-themes/write-nvim-theme.sh" carbonfox')
             self.assertNotIn("send", args)
 
-        failure = {"exit_code": 1, "output": "Neovim: nvim-42.sock: scheme unavailable\n"}
+        failure = {"exit_code": 1, "output": "Could not write state: permission denied\n"}
         with mock.patch.object(transport, "rex_json", side_effect=[{"clients": [app]}, failure]):
-            with self.assertRaisesRegex(ValueError, "nvim-42.sock: scheme unavailable"):
+            with self.assertRaisesRegex(ValueError, "permission denied"):
                 transport.send_rex("server", "mac", "carbonfox")
-
-    def test_timeout_and_missing_scheme_are_not_stale(self):
-        for result in [subprocess.TimeoutExpired("nvim", 2),
-                       subprocess.CompletedProcess([], 0, stdout="0", stderr="")]:
-            with mock.patch.object(theme.subprocess, "run", side_effect=[result]), \
-                 mock.patch.object(theme, "stale_socket") as check:
-                self.assertIs(theme.reload_editor(Path("nvim-test.sock")), False)
-                check.assert_not_called()
 
     def test_ssh_deduplicates_sockets_and_prevents_fallback_login(self):
         with tempfile.TemporaryDirectory(dir="/tmp") as temp, socket.socket(socket.AF_UNIX) as master:
@@ -61,14 +53,14 @@ class TransportTests(unittest.TestCase):
             master.bind(path)
             for i, value in enumerate((path, path, "/missing", __file__)):
                 (records / f"ssh-{os.getpid()}.{i}").write_text(value + "\n")
-            with mock.patch.object(transport, "run", return_value="Neovim: 1/1 editors updated.") as run:
+            with mock.patch.object(transport, "run", return_value="Neovim: saved nord.") as run:
                 self.assertTrue(transport.relay("nord", state, None))
                 run.assert_called_once()
                 args = run.call_args.args[0]
                 self.assertEqual(args[:5], ["ssh", "-F", "/dev/null", "-S", path])
                 self.assertIn("ProxyCommand=/usr/bin/false", args)
                 self.assertIn("ControlMaster=no", args)
-                self.assertTrue(args[-1].endswith(" _apply-nvim nord"))
+                self.assertEqual(args[-1], 'bash "${XDG_CONFIG_HOME:-$HOME/.config}/terminal-themes/write-nvim-theme.sh" nord')
 
     def test_failed_rex_host_does_not_prevent_other_deliveries(self):
         hosts = {"hosts": [{"host": {"label": name}} for name in ("down", "live")]}
@@ -121,32 +113,39 @@ class NeovimTests(unittest.TestCase):
         temp = tempfile.TemporaryDirectory(dir="/tmp")
         self.addCleanup(temp.cleanup)
         self.home = Path(temp.name)
-        (self.home / ".cache/nvim").mkdir(parents=True)
         self.env = {"HOME": temp.name, "PATH": os.environ["PATH"], "XDG_CONFIG_HOME": str(ROOT.parent),
                     "XDG_STATE_HOME": temp.name + "/state", "PYTHONDONTWRITEBYTECODE": "1"}
 
-    def editor(self, name):
-        sock = str(self.home / f".cache/nvim/nvim-{name}.sock")
-        cmd = ["nvim", "--headless", "--listen", sock, "-u", "NONE", "-n", "-i", "NONE",
+    def editor(self, expected):
+        # No alias or --listen. Observe actual ColorScheme events over stdout.
+        init = r'''
+require('nightfox').setup()
+require('terminal_theme').setup(function() return false end)
+local function report()
+    io.stdout:write(vim.g.colors_name .. ':' .. vim.o.background .. ':' .. vim.fn.mode() .. '\n')
+    io.stdout:flush()
+end
+vim.api.nvim_create_autocmd('ColorScheme', {
+    callback = function() vim.schedule(report) end,
+})
+vim.defer_fn(report, 50)
+'''
+        cmd = ["nvim", "--headless", "-u", "NONE", "-n", "-i", "NONE",
                "--cmd", "set termguicolors rtp^=" + ",".join(map(str, RUNTIME)),
-               "+lua require('terminal_theme').reload()", "+startinsert",
-               "+lua io.stdout:write('ready\\n'); io.stdout:flush()"]
-        proc = subprocess.Popen(cmd, env=self.env, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+               "-c", "lua " + init, "+startinsert"]
+        proc = subprocess.Popen(cmd, env=self.env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0)
         self.addCleanup(self.stop, proc)
-        self.assertTrue(select.select([proc.stdout], [], [], 5)[0])
-        self.assertEqual(proc.stdout.readline(), b"ready\n")
-        return sock
+        self.expect(proc, expected)
+        return proc
 
     @staticmethod
     def stop(proc):
         proc.terminate()
         proc.communicate(timeout=5)
 
-    def query(self, sock):
-        expr = "g:colors_name . ':' . &background . ':' . mode()"
-        result = subprocess.run(["nvim", "--server", sock, "--remote-expr", expr], env=self.env,
-                                capture_output=True, text=True, timeout=4, check=True)
-        return result.stdout.strip()
+    def expect(self, proc, expected):
+        self.assertTrue(select.select([proc.stdout], [], [], 5)[0], "No event for " + expected)
+        self.assertEqual(proc.stdout.readline().decode().strip(), expected + ":i")
 
     @unittest.skipUnless((SITE / "opt/github-nvim-theme").is_dir(), "GitHub plugin unavailable")
     def test_github_palettes_match_native_editor_and_all_terminal_slots(self):
@@ -182,31 +181,37 @@ io.stdout:write(vim.json.encode(palettes))
                 sep = "=" if key.startswith("palette") else " = "
                 self.assertIn(key + sep + value.lower(), lines, name)
 
-    def test_stale_sockets_are_skipped_without_deletion(self):
-        for i in range(7):
-            with socket.socket(socket.AF_UNIX) as stale:
-                stale.bind(str(self.home / f".cache/nvim/nvim-old-{i}.sock"))
-        for count, expected in [(0, "saved for startup; no live editors"), (3, "3/3 editors updated")]:
-            for i in range(count):
-                self.editor(i)
-            result = subprocess.run([sys.executable, str(ROOT / "theme.py"), "_apply-nvim", "carbonfox"],
-                                    env=self.env, capture_output=True, text=True, timeout=8)
-            self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertEqual(result.stderr, "")
-            self.assertIn(expected + "; skipped 7 stale sockets.", result.stdout)
-            self.assertEqual(len(list((self.home / ".cache/nvim").glob("nvim-old-*.sock"))), 7)
+    def test_focus_and_resume_reconcile_before_file_events_are_processed(self):
+        script = r'''
+local theme = require('terminal_theme')
+theme.setup(function() return false end)
+local state = vim.env.XDG_STATE_HOME .. '/terminal-themes/nvim'
+local changes = 0
+vim.api.nvim_create_autocmd('ColorScheme', {callback = function() changes = changes + 1 end})
+for event, id in pairs({FocusGained = 'carbonfox', VimResume = 'duskfox'}) do
+    vim.fn.writefile({id}, state)
+    vim.api.nvim_exec_autocmds(event, {group = 'DotfilesTerminalTheme'})
+    vim.api.nvim_exec_autocmds(event, {group = 'DotfilesTerminalTheme'})
+    assert(vim.g.colors_name == id)
+end
+assert(changes == 2)
+io.stdout:write('ok')
+'''
+        cmd = ["nvim", "--headless", "-u", "NONE", "-i", "NONE", "-n", "--cmd",
+               "set termguicolors rtp^=" + ",".join(map(str, RUNTIME)), "-c", "lua " + script, "-c", "qa"]
+        result = subprocess.run(cmd, env=self.env, capture_output=True, text=True, timeout=10)
+        self.assertEqual(result.stdout, "ok", result.stderr)
 
     def test_two_editors_live_and_new_editor_startup(self):
-        sockets = [self.editor(1), self.editor(2)]
-        for name, expected in [("nightfox", "nightfox:dark"), ("carbonfox", "carbonfox:dark"),
-                               ("dawnfox", "dawnfox:light"), ("custom-dark", "custom-dark:dark"),
-                               ("custom-light", "custom-light:light"), ("everforest", "everforest:dark"),
-                               ("everforest-light", "everforest:light")]:
-            result = subprocess.run([sys.executable, str(ROOT / "theme.py"), "_apply-nvim", name], env=self.env,
+        editors = [self.editor("nightfox:dark"), self.editor("nightfox:dark")]
+        for name, expected in [("carbonfox", "carbonfox:dark"), ("dawnfox", "dawnfox:light"),
+                               ("custom-dark", "custom-dark:dark"), ("custom-light", "custom-light:light"),
+                               ("everforest", "everforest:dark"), ("everforest-light", "everforest:light")]:
+            result = subprocess.run(["bash", str(ROOT / "write-nvim-theme.sh"), name], env=self.env,
                                     capture_output=True, text=True, timeout=6)
             self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertIn("2/2", result.stdout)
-            for sock in sockets:
-                self.assertEqual(self.query(sock), expected + ":i")
-        self.assertEqual(self.query(self.editor(3)), "everforest:light:i")
+            self.assertIn("saved " + name, result.stdout)
+            for editor in editors:
+                self.expect(editor, expected)
+        self.editor("everforest:light")
         self.assertFalse((self.home / "state/terminal-themes/current").exists())
