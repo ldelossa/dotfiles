@@ -6,7 +6,6 @@ import os
 from pathlib import Path
 import sys
 import tempfile
-import threading
 import unittest
 from unittest import mock
 
@@ -34,15 +33,10 @@ class PickerTests(unittest.TestCase):
         self.include.parent.mkdir(parents=True)
         (self.include.parent / 'config').write_text(theme.GHOSTTY_INCLUDE + '\n')
         self.sent = []
-        self.started = threading.Event()
-        self.release = threading.Event()
         self.app = {'info': {'label': 'test-mac'}}
 
     def relay(self, name, directory, label):
         self.sent.append((name, label))
-        if name == 'dawnfox':
-            self.started.set()
-            self.release.wait(3)
         return True
 
     def picker(self, simulate):
@@ -55,19 +49,16 @@ class PickerTests(unittest.TestCase):
             status = theme.main(['pick'])
             return status, [call.args[0]['id'] for call in rex.call_args_list]
 
-    def test_cancel_or_interrupt_restores_everywhere_after_inflight_delivery(self):
+    def test_cancel_or_interrupt_restores_locally_without_remote_writes(self):
         for interrupt in (False, True):
-            self.started.clear()
-            self.release.clear()
             self.sent.clear()
 
             def simulate(fzf, choices, original, preview):
                 self.assertEqual(original, 'nord')
                 preview('nord')
-                preview('dawnfox')
-                self.assertTrue(self.started.wait(2))
-                preview('nightfox')
-                preview('carbonfox')
+                for name in ('dawnfox', 'nightfox', 'carbonfox'):
+                    preview(name)
+                    self.assertEqual(self.sent, [])
                 self.assertEqual(self.editor.read_text(), 'carbonfox\n')
                 self.assertEqual(self.current.read_text(), 'carbonfox\n')
                 self.assertIn('theme = Carbonfox', self.include.read_text())
@@ -75,36 +66,35 @@ class PickerTests(unittest.TestCase):
                     raise KeyboardInterrupt
                 return None
 
-            # Let the picker cancel the queued changes, then complete the
-            # outstanding delivery before it can broadcast the restoration.
-            original_shutdown = theme_picker.ThreadPoolExecutor.shutdown
-
-            def release_on_shutdown(pool, *args, **kwargs):
-                self.release.set()
-                return original_shutdown(pool, *args, **kwargs)
-
-            with mock.patch.object(theme_picker.ThreadPoolExecutor, 'shutdown', release_on_shutdown):
-                result = self.picker(simulate)
-            self.assertEqual(result, (0, ['dawnfox', 'nightfox', 'carbonfox', 'nord']))
-            self.assertEqual(self.sent, [('dawnfox', 'test-mac'), ('nord', 'test-mac')])
+            self.assertEqual(self.picker(simulate), (0, ['dawnfox', 'nightfox', 'carbonfox', 'nord']))
+            self.assertEqual(self.sent, [])
             self.assertEqual(self.current.read_text(), 'nord\n')
             self.assertEqual(self.editor.read_text(), 'nord\n')
             self.assertIn('theme = Nord', self.include.read_text())
 
-    def test_enter_commits_final_row_even_if_focus_was_still_queued(self):
+    def test_enter_broadcasts_only_the_final_row(self):
         def simulate(fzf, choices, original, preview):
             preview('nightfox')
+            self.assertEqual(self.sent, [])
             return 'carbonfox'
         self.assertEqual(self.picker(simulate), (0, ['nightfox', 'carbonfox']))
         self.assertEqual(self.current.read_text(), 'carbonfox\n')
-        self.assertEqual(self.sent[-1], ('carbonfox', 'test-mac'))
+        self.assertEqual(self.sent, [('carbonfox', 'test-mac')])
+
+    def test_enter_on_starting_row_still_broadcasts_once(self):
+        self.assertEqual(self.picker(lambda *args: 'nord'), (0, ['nord']))
+        self.assertEqual(self.sent, [('nord', 'test-mac')])
+
+    def test_cancel_without_preview_does_not_apply_or_broadcast(self):
+        self.assertEqual(self.picker(lambda *args: None), (0, []))
+        self.assertEqual(self.sent, [])
 
     def test_picker_failure_restores_and_reports_error(self):
         def simulate(fzf, choices, original, preview):
             preview('nightfox')
             raise ValueError('fzf failed')
         self.assertEqual(self.picker(simulate), (1, ['nightfox', 'nord']))
-        self.assertEqual(self.sent[-1], ('nord', 'test-mac'))
+        self.assertEqual(self.sent, [])
 
     def test_requires_saved_selection_and_host(self):
         with mock.patch.dict(os.environ, {'SSH_TTY': 'tty'}):
@@ -112,6 +102,64 @@ class PickerTests(unittest.TestCase):
         self.current.unlink()
         self.assertEqual(self.picker(None), (1, []))
         self.assertFalse(self.current.exists())
+
+    def drive_focus(self, events, rows, *, accepted='carbonfox', code=0):
+        proc = mock.MagicMock()
+        proc.stdout = io.BytesIO((accepted + '\n').encode() if accepted else b'')
+        proc.wait.return_value = code
+        proc.poll.return_value = code
+        proc.__enter__.return_value = proc
+        events = iter(events)
+        timeouts = []
+
+        def ready(readers, writes, errors, timeout):
+            timeouts.append(timeout)
+            event = next(events)
+            return ([readers[0]] if event == 'focus' else
+                    [proc.stdout] if event == 'exit' else []), [], []
+
+        previews = []
+        with mock.patch.object(theme_picker.subprocess, 'Popen', return_value=proc), \
+             mock.patch.object(theme_picker.select, 'select', side_effect=ready), \
+             mock.patch.object(theme_picker.os, 'read', side_effect=rows), \
+             mock.patch.object(theme_picker.time, 'monotonic', return_value=10):
+            selected = theme_picker.choose('/fake/fzf', {name: {'id': name, 'mode': 'dark', 'description': name} for name in
+                                           ('nord', 'dawnfox', 'nightfox', 'carbonfox')},
+                                           'nord', previews.append)
+        return selected, previews, timeouts
+
+    def test_focus_burst_is_debounced_until_idle_and_enter_discards_pending(self):
+        selected, previews, timeouts = self.drive_focus(
+            ['focus', 'focus', 'idle', 'focus', 'exit'],
+            [b'nord\n', b'nightfox\ndawnfox\n', b'carbonfox\n'])
+        self.assertEqual(selected, 'carbonfox')
+        self.assertEqual(previews, ['dawnfox'])
+        self.assertEqual(timeouts[0], None)
+        self.assertAlmostEqual(timeouts[1], theme_picker.PREVIEW_DELAY)
+        self.assertAlmostEqual(timeouts[2], theme_picker.PREVIEW_DELAY)
+        self.assertEqual(timeouts[3], None)
+        self.assertAlmostEqual(timeouts[4], theme_picker.PREVIEW_DELAY)
+
+    def test_escape_discards_pending_preview_without_waiting(self):
+        selected, previews, _ = self.drive_focus(['focus', 'exit'], [b'dawnfox\n'], accepted='', code=130)
+        self.assertIsNone(selected)
+        self.assertEqual(previews, [])
+
+    def test_preview_failure_restores_locally_without_broadcast(self):
+        real_apply = theme.apply_selection
+
+        def fail(entry, relay):
+            status = real_apply(entry, relay)
+            return 1 if entry['id'] == 'nightfox' else status
+
+        def simulate(fzf, choices, original, preview):
+            preview('nightfox')
+            self.fail('a failed preview must stop selection')
+
+        with mock.patch.object(theme, 'apply_selection', side_effect=fail):
+            self.assertEqual(self.picker(simulate), (1, ['nightfox', 'nord']))
+        self.assertEqual(self.sent, [])
+        self.assertEqual(self.current.read_text(), 'nord\n')
 
     def test_doctor_queries_remotes_without_writing_selection(self):
         host_id = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'

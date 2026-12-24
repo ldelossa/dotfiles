@@ -35,7 +35,7 @@ Neovim's existing MiniDeps setup installs missing editor plugins when Neovim sta
 theme                     # usage and saved selection
 theme list                # curated choices, descriptions, light/dark, aliases
 theme current             # saved choice, not an assertion about live GUI colors
-theme pick                # fuzzy live selection on this host and eligible remotes
+theme pick                # local previews; Enter applies once everywhere
 theme sync                # resend to editors and attached hosts' Rex apps
 theme doctor              # inspect adapters, Rex host IDs, and saved editor IDs
 theme hosts               # list exact Rex labels accepted by theme exclude
@@ -63,17 +63,22 @@ Run `theme pick` in an interactive host terminal with fzf installed (tested with
 If you have no saved theme yet, first use `theme set nord` or another starting ID.
 The current theme comes first.
 Filter by typing, then move with the arrow keys or Ctrl-N/Ctrl-P.
-Focusing a result really changes your selection, local and eligible remote Rex palettes, and Neovim instances on connected hosts.
+Focusing a result previews it locally after 150 ms without another focus event.
+Rapid navigation coalesces to the last focused row instead of applying every intermediate theme.
+Local previews change the saved selection, local Rex palette and local Neovim selection, and request the normal WezTerm reload.
 Macuake still requires a manual reload to show its terminal palette.
-**Enter** keeps the selected result.
-**Escape** or **Ctrl-C** reapplies the original saved theme to the same adapters and all eligible remote accounts.
+**Enter** immediately applies the selected row locally and broadcasts it once to eligible remote accounts, without waiting for a pending debounce.
+**Escape** or **Ctrl-C** discards pending previews and restores the starting theme locally only.
+Picker errors also restore locally and never broadcast a restoration to remotes.
+Remote palettes and Neovim selections are untouched while browsing or cancelling.
 The picker holds the selection lock while open, so finish picking before using `theme set` or `theme sync` in another shell.
 
-During fast navigation the picker skips superseded changes and waits for in-flight remote work before broadcasting the final ID.
-No background service remains when it exits.
+There is no remote preview queue or background delivery worker.
+The accepted selection is sent synchronously, with independent host deliveries still running in parallel.
 Restoration uses the host's original saved ID, not an individual snapshot of every editor or terminal.
-If a host disconnects while previewing, use `theme sync` once it reconnects.
-A forced process kill or machine crash can leave the last applied preview selected.
+If a host is unavailable when accepting, use `theme sync` once it reconnects.
+A forced process kill or machine crash can leave the last applied local preview selected.
+Simultaneous explicit selections from different sending machines are still last-writer-wins; atomic state writes prevent partial files, not stale deliveries.
 
 ### Sync and diagnostics
 
@@ -85,6 +90,26 @@ Doctor invokes the receiver's read-only `--status` operation and does not write 
 It can contact configured Rex hosts and use a temporary detached block just like sync.
 A mismatch or failed check produces a nonzero status.
 A matching ID is not a guarantee that a GUI repainted or an editor successfully loaded a plugin.
+
+### Delivery graph
+
+Interactive `theme set`, `theme sync`, and the final picker apply show an ASCII network graph with a computer for each reached account.
+Each adapter reports its own result: palette applied, editor selection saved, reload requested, manual reload needed, skipped, or failed.
+Successful editor writes are retained in the graph even if the separate Rex palette import fails.
+Excluded hosts and delivery failures remain visible instead of being counted as successes.
+Piped output, `TERM=dumb`, and fzf's internal preview log retain the existing plain messages without session discovery.
+The graph uses palette-relative ANSI status colors; set `NO_COLOR` to disable color without disabling the graph.
+Narrow terminals use a compact tree and wrap long labels and diagnostics.
+
+Session branches are a best-effort snapshot of placed Rex terminal panes on the same server account.
+Discovery subscribes only the short-lived CLI connection and reads session views and process metadata, without selecting a GUI session, opening panes, capturing terminal contents, sending input or contacting Neovim.
+Only executable names or paths identifying `nvim` count as detected editors, not session labels or command arguments.
+Each host is checked against its stable ID, with at most 16 sessions, 64 inspected panes, and a two-second Rex request timeout.
+Unavailable or limited discovery is shown as such and does not fail theme delivery.
+Non-Rex editors, detached blocks and editor processes outside the reported terminal process chain are not enumerated.
+A detected editor is not proof of a loaded scheme or a completed repaint.
+The graph shows delivery edges from the sender, not the underlying SSH or network routing.
+No update to a remote theme receiver is needed just for graph discovery: Rex runs the read-only script supplied by the sender.
 
 ### What a selection does
 
@@ -120,7 +145,10 @@ Receiving does not require replacing the Mac's Rex config.
 A remote import does not rewrite `terminal-themes/current` or change that host's WezTerm or Ghostty config.
 If Rex is closed or live application fails, the sender's selection is still saved.
 Repeat `theme set <id>` for the local app or `theme sync` for remote apps once Rex is running.
-Rex manages its own light and dark appearance settings.
+Rex keeps separate light and dark themes and imports a palette into the slot matching its appearance.
+Each import therefore also sets Rex's **Color Scheme** to the theme's mode, so an explicit light choice shows while macOS is dark, and vice versa.
+Rex then no longer follows the system appearance; set **Settings > Interface > Appearance > Color scheme** back to Auto to restore that.
+A receiving Mac pins its appearance only once its own checkout includes this change.
 
 Run `theme hosts` on the sending machine to list exact labels from Rex's configured host list without probing individual hosts.
 Use `theme exclude '<exact Rex host label>'` to skip both Rex palette and Neovim delivery over Rex to that host.
@@ -307,7 +335,9 @@ Macuake currently forces libghostty's dark appearance branch, but choosing an ex
 
 - `config/terminal-themes/catalog.json`: shared inventory and terminal-specific names.
 - `config/terminal-themes/theme.py`: Python standard-library host selector, diagnostics and local Rex adapter.
-- `config/terminal-themes/theme_picker.py`: fzf focus events, live selection and cancellation.
+- `config/terminal-themes/theme_picker.py`: debounced local fzf previews, acceptance and cancellation.
+- `config/terminal-themes/theme_output.py`: interactive ASCII delivery graph and truthful adapter status.
+- `config/terminal-themes/rex_theme_sessions.lua`: bounded read-only Rex session and editor discovery.
 - `config/terminal-themes/write-nvim-theme.sh`: local and remote editor state writer.
 - `config/terminal-themes/theme_transport.py` and `rex_apply_nvim.lua`: SSH and Rex delivery (editor state and remote Mac palettes).
 - `config/nvim/lua/terminal_theme.lua`: startup, directory watcher, custom palettes and desktop fallback.
@@ -374,7 +404,9 @@ They never run a command on a remote machine or change a running Rex app.
 They cover catalog validation, aliases, all Fox choices, state/permission errors, rollback, missing adapters, SSH behavior, shell completion, and palette-relative shell roles.
 The Rex tests mock client discovery, alias deduplication, host exclusions, and import refusal, so they never change a running app.
 With the GitHub Neovim plugin installed, the headless editor test compares all 11 native schemes against their bundled foreground, background and 16 ANSI slots.
-Picker tests exercise cancellation, interruption and final delivery order without targeting real applications.
+Picker tests exercise focus-event debounce, immediate acceptance, pending-preview cancellation, local restoration and exactly one remote broadcast on Enter without targeting real applications.
+Graph tests cover isolated interactive integration, partial delivery failures, discovery failures, ANSI safety, width handling and plain-output compatibility.
+Lua discovery tests mock Rex APIs, including the subscription required to read multiple sessions, and reject non-read-only calls.
 Headless integration tests exercise all 72 selections through the actual installed WezTerm and Ghostty CLIs when available.
 They are skipped with an explicit reason on machines without those binaries.
 The installed Pure and fast-syntax-highlighting integration is tested when Slimzsh is available, using an isolated cache that prevents secondary-theme downloads.

@@ -22,6 +22,7 @@ if [ "$(uname -s)" = Darwin ]; then
 fi
 [ "$editor" -eq 0 ] && [ "$palette" -eq 0 ]'''
 REX_SCRIPT = Path(__file__).with_name("rex_apply_nvim.lua")
+SESSIONS_SCRIPT = Path(__file__).with_name("rex_theme_sessions.lua")
 HOST_ID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 ERRORS = (OSError, subprocess.TimeoutExpired, ValueError, KeyError, TypeError, AttributeError)
 
@@ -101,7 +102,40 @@ def read_exclusions(state_dir):
     return data
 
 
-def send_rex(host, host_id, label, theme_id, *, diagnose=False):
+def rex_sessions(host=None, host_id=None):
+    """Read placed terminal processes in one bounded RPC; never contact editors."""
+    host_id = host_id or rex_host_id(host)
+    if not isinstance(host_id, str) or not HOST_ID.fullmatch(host_id):
+        raise ValueError("Invalid Rex host ID for discovery")
+    args = ("-S", host) if host else ()
+    result = rex_json(*args, "do", str(SESSIONS_SCRIPT), "--args", json.dumps({"host_id": host_id}),
+                      timeout=4, request_timeout="2s")
+    if not isinstance(result, dict) or not isinstance(result.get("sessions"), (list, dict)):
+        raise ValueError("unrecognized Rex session discovery result")
+    # Rex encodes empty Lua tables as objects, not arrays.
+    if isinstance(result["sessions"], dict) and result["sessions"]:
+        raise ValueError("unrecognized Rex session list")
+    for session in result["sessions"] or []:
+        if not isinstance(session, dict) or not isinstance(session.get("editors"), (list, dict)):
+            raise ValueError("unrecognized Rex editor list")
+        editors = session["editors"]
+        if isinstance(editors, dict) and editors:
+            raise ValueError("unrecognized Rex editor list")
+        for editor in editors or []:
+            if not isinstance(editor, dict) or type(editor.get("pane")) is not int:
+                raise ValueError("unrecognized Rex editor pane")
+    return result
+
+
+def observe_sessions(node, host=None):
+    try:
+        node.observed(rex_sessions(host, node.host_id or None))
+    except ERRORS as exc:
+        # Display-only discovery must never fail or delay another delivery.
+        node.discovery = f"session discovery unavailable: {exc}"
+
+
+def send_rex(host, host_id, label, theme_id, *, diagnose=False, node=None):
     # Client IDs differ on each server. Require one attached Mac with our
     # label, not merely a running remote server or a session with a similar name.
     clients = rex_json("-S", host, "client", "ls")["clients"] or []
@@ -114,6 +148,8 @@ def send_rex(host, host_id, label, theme_id, *, diagnose=False):
     if len(matches) > 1:
         raise ValueError("ambiguous attached Mac label")
     if not matches or not matches[0].get("session_ids"):
+        if node:
+            node.status("Delivery", "skip", "no matching attached client")
         return False
     session = matches[0]["session_ids"][0]
     command = (f"exec {HELPER} --status" if diagnose else REX_HELPER)
@@ -122,6 +158,18 @@ def send_rex(host, host_id, label, theme_id, *, diagnose=False):
     result = rex_json("-S", host, "do", "-s", session, str(REX_SCRIPT), "--args", args,
                       timeout=20, request_timeout="16s")
     output = (result.get("output") or "").strip()
+    if node:
+        editor = helper_summary(output, default=None)
+        if editor:
+            saved = editor == f"saved {theme_id}."
+            node.status("Neovim", "saved" if saved else "info", "selection saved" if saved else editor)
+        palette = helper_summary(output, "Rex: ", None)
+        if palette:
+            applied = palette.startswith("imported and selected ")
+            state = "ok" if applied else "skip" if "skipped" in palette else "error"
+            node.status("Rex", state, "palette applied" if applied else palette)
+        if not diagnose:
+            observe_sessions(node, host)
     if result["exit_code"] != 0:
         reason = result.get("error") or f"exit {result['exit_code']}"
         detail = " | ".join("".join(c for c in line if c.isprintable()) for line in output.splitlines())
@@ -129,7 +177,7 @@ def send_rex(host, host_id, label, theme_id, *, diagnose=False):
     return helper_summary(output), helper_summary(output, "Rex: ", None)
 
 
-def rex_targets(pool, state_dir, *, diagnose):
+def rex_targets(pool, state_dir, *, diagnose, report=None):
     excluded = read_exclusions(state_dir)
     local = rex_host_id()
     hosts = rex_hosts()
@@ -145,35 +193,50 @@ def rex_targets(pool, state_dir, *, diagnose):
             continue
         seen.add(host_id)
         if host_id in excluded:
+            if report:
+                report.host(host, host_id=host_id).status("Delivery", "skip", "excluded")
             if diagnose:
                 print(f"SKIP Rex {host} [{host_id}]: excluded")
             continue
         yield host, host_id, None
 
 
-def relay(theme_id, state_dir, rex_label, *, diagnose=False):
+def relay(theme_id, state_dir, rex_label, *, diagnose=False, report=None):
     if not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", theme_id):
         raise ValueError("Invalid theme ID")
     ok = True
     argument = "--status" if diagnose else theme_id
     reached = 0
     with ThreadPoolExecutor(max_workers=8) as pool:
-        jobs = {pool.submit(send_ssh, path, argument): (f"SSH {path}", False)
-                for path in set(ssh_sockets(state_dir / "connections"))}
+        jobs = {}
+        for path in sorted(set(ssh_sockets(state_dir / "connections"))):
+            node = report.host(path, "SSH") if report else None
+            jobs[pool.submit(send_ssh, path, argument)] = (f"SSH {path}", False, node)
+        # Local views do not need the label used to match remote GUI clients.
+        local_discovery = pool.submit(observe_sessions, report.local) if report else None
         if rex_label:
             try:
-                for host, host_id, error in rex_targets(pool, state_dir, diagnose=diagnose):
+                options = {"report": report} if report else {}
+                for host, host_id, error in rex_targets(pool, state_dir, diagnose=diagnose, **options):
+                    node = report.host(host, host_id=host_id or "") if report else None
                     if error is not None:
-                        print(f"Rex {host}: could not identify host: {error}", file=sys.stderr)
+                        if node:
+                            node.status("Delivery", "error", f"could not identify host: {error}")
+                        else:
+                            print(f"Rex {host}: could not identify host: {error}", file=sys.stderr)
                         ok = False
                         continue
                     target = f"Rex {host}" + (f" [{host_id}]" if diagnose else "")
-                    job = pool.submit(send_rex, host, host_id, rex_label, theme_id, diagnose=diagnose)
-                    jobs[job] = (target, True)
+                    options = {"node": node} if node else {}
+                    job = pool.submit(send_rex, host, host_id, rex_label, theme_id, diagnose=diagnose, **options)
+                    jobs[job] = (target, True, node)
             except ERRORS as exc:
-                print(f"Rex host discovery failed: {exc}", file=sys.stderr)
+                if report:
+                    report.local.status("Network", "error", f"Rex host discovery failed: {exc}")
+                else:
+                    print(f"Rex host discovery failed: {exc}", file=sys.stderr)
                 ok = False
-        for job, (target, is_rex) in jobs.items():
+        for job, (target, is_rex, node) in jobs.items():
             try:
                 result = job.result()
                 if not result:
@@ -187,13 +250,22 @@ def relay(theme_id, state_dir, rex_label, *, diagnose=False):
                     ok = ok and matches
                     print(f"{'OK' if matches else 'WARN'} {target}: {summary}"
                           + ("" if matches else f" (expected {theme_id}; run theme sync)"))
+                elif node:
+                    if not is_rex:
+                        saved = summary == f"saved {theme_id}."
+                        node.status("Neovim", "saved" if saved else "info", "selection saved" if saved else summary)
                 else:
                     print(f"Neovim: {target}: {summary}")
                     if palette:
                         print(f"{target}: {palette}")
             except ERRORS as exc:
-                print(f"{target}: {exc}", file=sys.stderr)
+                if node:
+                    node.status("Delivery", "error", str(exc))
+                else:
+                    print(f"{target}: {exc}", file=sys.stderr)
                 ok = False
+        if local_discovery:
+            local_discovery.result()
     if diagnose and not reached:
         print("Remote: no eligible editor accounts checked.")
     return ok

@@ -13,6 +13,7 @@ import subprocess
 import sys
 import tempfile
 
+import theme_output
 import theme_picker
 import theme_transport
 
@@ -110,13 +111,14 @@ def selection_lock():
         yield
 
 
-def apply_nvim(theme):
+def apply_nvim(theme, *, announce=True):
     # Use the same atomic writer here and on receiving hosts.
     try:
         summary = theme_transport.run(["bash", str(ROOT / "write-nvim-theme.sh"), theme["id"]])
     except (ValueError, subprocess.TimeoutExpired) as exc:
         raise ThemeError(str(exc)) from exc
-    print(summary.strip())
+    if announce:
+        print(summary.strip())
 
 
 def adapters():
@@ -199,7 +201,7 @@ def local_rex_process(principal):
     )
 
 
-def local_rex(*, require_managed=True):
+def local_rex(*, require_managed=True, announce=True):
     """Find one macOS Rex app running on this machine."""
     if sys.platform != "darwin":
         return False
@@ -209,12 +211,14 @@ def local_rex(*, require_managed=True):
         if not local.is_file() or local.resolve() != managed.resolve():
             return False
     if not shutil.which("rex"):
-        print("Rex: CLI not installed; skipped.")
+        if announce:
+            print("Rex: CLI not installed; skipped.")
         return False
 
     result = run_local_rex("client", "ls", "--json")
     if result.returncode:
-        print("Rex: could not list local clients; skipped.")
+        if announce:
+            print("Rex: could not list local clients; skipped.")
         return False
     try:
         apps = [client for client in (json.loads(result.stdout)["clients"] or [])
@@ -228,7 +232,8 @@ def local_rex(*, require_managed=True):
         raise ThemeError(f"could not verify the local Rex app process: {exc}") from exc
     if len(apps) != 1:
         reason = "no local app connected" if not apps else "multiple local apps connected"
-        print(f"Rex: {reason}; skipped.")
+        if announce:
+            print(f"Rex: {reason}; skipped.")
         return False
 
     app = apps[0]
@@ -237,12 +242,21 @@ def local_rex(*, require_managed=True):
     return app
 
 
-def apply_rex_palette(theme, app):
+def apply_rex_palette(theme, app, *, announce=True):
     path = rex_palette(theme)
     result = run_local_rex("-C", app["client_id"], "do", "client.theme.import", f"path={path}")
     if result.returncode:
         raise ThemeError(result.stderr.strip() or result.stdout.strip() or "theme import failed")
-    print(f"Rex: imported and selected {theme['name']}.")
+    # Rex keeps separate light and dark themes and imports into the slot
+    # matching the palette. Pin its appearance so an explicit choice is shown
+    # even when macOS uses the other mode, like the other terminal adapters.
+    result = run_local_rex("-C", app["client_id"], "do",
+                           "client.setting.interface.appearance.scheme", f"value={theme['mode']}")
+    if result.returncode:
+        detail = result.stderr.strip() or result.stdout.strip() or "setting refused"
+        raise ThemeError(f"imported {theme['name']}, but could not switch Rex to {theme['mode']} appearance: {detail}")
+    if announce:
+        print(f"Rex: imported and selected {theme['name']} ({theme['mode']} appearance).")
 
 
 def apply_rex_only(args):
@@ -264,13 +278,14 @@ def over_ssh():
     return bool(os.environ.get("SSH_CONNECTION") or os.environ.get("SSH_TTY"))
 
 
-def relay_selection(theme, app, *, diagnose=False):
+def relay_selection(theme, app, *, diagnose=False, report=None):
     label = app and app["info"].get("label")
     if diagnose and app and not label:
         print("Rex: missing client label; cannot match remote sessions.", file=sys.stderr)
     if diagnose:
         return theme_transport.relay(theme["id"], state_path().parent, label, diagnose=True)
-    return theme_transport.relay(theme["id"], state_path().parent, label)
+    options = {"report": report} if report is not None else {}
+    return theme_transport.relay(theme["id"], state_path().parent, label, **options)
 
 
 def require_selection(lookup):
@@ -285,8 +300,29 @@ def sync(lookup):
         raise ThemeError("Run theme sync on the host, not over SSH.")
     with selection_lock():
         current = require_selection(lookup)
-        apply_nvim(current)
-        return 0 if relay_selection(current, local_rex()) else 1
+        if not theme_output.enabled():
+            apply_nvim(current)
+            return 0 if relay_selection(current, local_rex()) else 1
+        report = theme_output.Report(current, action="THEME SYNC")
+        try:
+            apply_nvim(current, announce=False)
+        except (ThemeError, OSError) as exc:
+            report.local.status("Neovim", "error", str(exc))
+            report.show()
+            return 1
+        report.local.status("Neovim", "saved", "selection saved")
+        try:
+            app = local_rex(announce=False)
+        except (ThemeError, OSError) as exc:
+            report.local.status("Rex", "error", str(exc))
+            report.show()
+            return 1
+        if app:
+            report.local.label = (app["info"].get("label") or "Rex") + " (this Mac)"
+        report.local.status("Rex", "skip", "local palette not reimported by sync")
+        ok = relay_selection(current, app, report=report)
+        report.show()
+        return 0 if ok else 1
 
 
 def doctor(themes, lookup):
@@ -370,28 +406,45 @@ def apply_selection(theme, broadcast, targets=None):
                 raise ThemeError(f"Selection failed: {exc}; Ghostty rollback also failed: {rollback}") from exc
         raise
 
-    print(f"Saved: {theme['id']} ({theme['name']}, {theme['mode']})")
+    report = theme_output.Report(theme) if theme_output.enabled() else None
+    quiet = {"announce": False} if report else {}
+    if not report:
+        print(f"Saved: {theme['id']} ({theme['name']}, {theme['mode']})")
     reload_failed = False
     # Apply the live palette under the same lock to preserve selection order.
     # A client failure cannot undo the already-saved shared state.
     app = None
     rex_applied = False
     try:
-        app = local_rex()
+        app = local_rex(**quiet)
         if app:
-            apply_rex_palette(theme, app)
+            if report:
+                report.local.label = (app["info"].get("label") or "Rex") + " (this Mac)"
+            apply_rex_palette(theme, app, **quiet)
             rex_applied = True
+        if report:
+            report.local.status("Rex", "ok" if rex_applied else "skip",
+                                "palette applied" if rex_applied else "no eligible local app")
     except ThemeError as exc:
-        print(f"Rex: selection saved, but palette could not be applied: {exc}", file=sys.stderr)
+        if report:
+            report.local.status("Rex", "error", str(exc))
+        else:
+            print(f"Rex: selection saved, but palette could not be applied: {exc}", file=sys.stderr)
         reload_failed = True
 
     try:
-        apply_nvim(theme)
+        apply_nvim(theme, **quiet)
+        if report:
+            report.local.status("Neovim", "saved", "selection saved")
     except (ThemeError, OSError) as exc:
-        print(f"Neovim: {exc}", file=sys.stderr)
+        if report:
+            report.local.status("Neovim", "error", str(exc))
+        else:
+            print(f"Neovim: {exc}", file=sys.stderr)
         reload_failed = True
 
-    if not over_ssh() and not broadcast(theme, app):
+    options = {"report": report} if report else {}
+    if not over_ssh() and not broadcast(theme, app, **options):
         reload_failed = True
 
     if wezterm:
@@ -400,21 +453,45 @@ def apply_selection(theme, broadcast, targets=None):
             # first state-file creation and atomic replacements without relying
             # on a watcher still pointing at the replaced state inode.
             os.utime(wezterm, None)
-            print("WezTerm: configuration reload requested (file timestamp only).")
+            if report:
+                report.local.status("WezTerm", "reload", "reload requested")
+            else:
+                print("WezTerm: configuration reload requested (file timestamp only).")
         except OSError as exc:
-            print(f"WezTerm: selection saved, but reload could not be requested: {exc}", file=sys.stderr)
-            print("Reload WezTerm configuration manually.", file=sys.stderr)
+            if report:
+                report.local.status("WezTerm", "error", f"reload manually: {exc}")
+            else:
+                print(f"WezTerm: selection saved, but reload could not be requested: {exc}", file=sys.stderr)
+                print("Reload WezTerm configuration manually.", file=sys.stderr)
             reload_failed = True
+    elif report:
+        report.local.status("WezTerm", "skip", "no managed configuration")
     else:
         print("WezTerm: no local managed configuration; skipped.")
     if ghostty:
-        print("Macuake/Ghostty: configuration updated; use Settings > Terminal Appearance > Reload Config.")
+        if report:
+            report.local.status("Ghostty", "manual", "config updated; manual reload")
+            report.notes.append("[ !] Macuake: Settings > Terminal Appearance > Reload Config")
+        else:
+            print("Macuake/Ghostty: configuration updated; use Settings > Terminal Appearance > Reload Config.")
+    elif report:
+        report.local.status("Ghostty", "skip", "no managed configuration")
     else:
         print("Macuake/Ghostty: no local managed configuration; skipped.")
     if not wezterm and not ghostty and not rex_applied:
-        print("No local terminal palette was changed. Palette-following Zsh needs no per-theme switch.")
+        message = "No local terminal palette was changed. Palette-following Zsh needs no per-theme switch."
+        if report:
+            report.notes.append(message)
+        else:
+            print(message)
     if over_ssh():
-        print("SSH: this selection affects this machine only, not the host terminal. Run theme on the host to change its palette.")
+        message = "SSH: this selection affects this machine only, not the host terminal. Run theme on the host to change its palette."
+        if report:
+            report.notes.append(message)
+        else:
+            print(message)
+    if report:
+        report.show()
     return 1 if reload_failed else 0
 
 
@@ -481,7 +558,7 @@ def main(argv=None):
     sub = parser.add_subparsers(dest="action")
     sub.add_parser("list", help="List curated palettes and aliases")
     sub.add_parser("current", help="Show the saved selection, not unverified live colors")
-    sub.add_parser("pick", help="Browse live themes on all hosts; Esc restores the starting theme")
+    sub.add_parser("pick", help="Preview locally; Enter applies everywhere, Esc restores locally")
     sub.add_parser("sync", help="Resend the saved theme to editors and remote Rex apps")
     sub.add_parser("doctor", help="Check adapters, Rex host IDs and saved editor selections")
     sub.add_parser("hosts", help="List Rex host labels you can pass to theme exclude")

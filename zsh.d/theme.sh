@@ -14,7 +14,7 @@ function _dotfiles_theme() {
 	case $CURRENT in
 		2)
 			choices=( 'list:List curated palettes' 'current:Show saved selection' 'set:Choose a palette'
-				'pick:Browse live themes everywhere' 'sync:Resend to editors and remote Rex apps'
+				'pick:Preview locally; Enter applies everywhere' 'sync:Resend to editors and remote Rex apps'
 				'doctor:Check adapters, Rex host IDs and editor selections' 'hosts:List Rex host labels'
 				'exclude:Skip theme delivery over Rex to a host' 'include:Re-enable Rex theme delivery'
 				'exclusions:List excluded Rex hosts' )

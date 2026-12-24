@@ -71,16 +71,18 @@ class ThemeTests(unittest.TestCase):
         with mock.patch.dict(os.environ, {"REX_SERVER": "remote", "REX_CLIENT": "other", "REX_BLOCK": "pane"}), \
              mock.patch.object(theme.subprocess, "run", side_effect=[
                  self.rex_client_list("remote", "peer"), subprocess.CompletedProcess([], 0),
+                 subprocess.CompletedProcess([], 0),
              ]) as run:
             status, out, err = self.run_cli("set", "nord")
         self.assertEqual((status, err), (0, ""))
-        self.assertIn("Rex: imported and selected Nord.", out)
+        self.assertIn("Rex: imported and selected Nord (dark appearance).", out)
         self.assertNotIn("No local terminal palette was changed", out)
         self.assertEqual(theme.state_path().read_text(), "nord\n")
         commands = [call.args[0] for call in run.call_args_list]
         base = ["/bin/rex", "--autostart=false", "--timeout=3s"]
         self.assertEqual(commands, [base + ["client", "ls", "--json"],
-                                    base + ["-C", "client:1", "do", "client.theme.import", f"path={palette.resolve()}"]])
+                                    base + ["-C", "client:1", "do", "client.theme.import", f"path={palette.resolve()}"],
+                                    base + ["-C", "client:1", "do", "client.setting.interface.appearance.scheme", "value=dark"]])
         for call in run.call_args_list:
             self.assertFalse(any(key.startswith("REX_") for key in call.kwargs["env"]))
 
@@ -118,6 +120,29 @@ class ThemeTests(unittest.TestCase):
         self.assertGreater(wezterm.stat().st_mtime_ns, 1_000_000)
         self.assertEqual(theme.state_path().read_text(), "dracula\n")
         self.assertIn("theme = Dracula\n", (ghostty.parent / "current-theme.conf").read_text())
+
+    def test_rex_appearance_follows_selected_theme_mode(self):
+        app = {"client_id": "client:1"}
+        palette = Path("/palettes/Light")
+        for name, mode in (("ayu-light", "light"), ("ayu-dark", "dark")):
+            with self.subTest(theme=name), \
+                 mock.patch.object(theme, "rex_palette", return_value=palette), \
+                 mock.patch.object(theme, "run_local_rex", return_value=subprocess.CompletedProcess([], 0)) as rex:
+                theme.apply_rex_palette(self.lookup[name], app, announce=False)
+            self.assertEqual(rex.call_args_list, [
+                mock.call("-C", "client:1", "do", "client.theme.import", f"path={palette}"),
+                mock.call("-C", "client:1", "do", "client.setting.interface.appearance.scheme", f"value={mode}"),
+            ])
+
+    def test_rex_appearance_refusal_is_reported_after_import(self):
+        app = {"client_id": "client:1"}
+        with mock.patch.object(theme, "rex_palette", return_value=Path("/palettes/Light")), \
+             mock.patch.object(theme, "run_local_rex", side_effect=[
+                 subprocess.CompletedProcess([], 0),
+                 subprocess.CompletedProcess([], 1, stderr="unknown action"),
+             ]):
+            with self.assertRaisesRegex(theme.ThemeError, "imported Ayu Light, but could not switch Rex to light appearance: unknown action"):
+                theme.apply_rex_palette(self.lookup["ayu-light"], app)
 
     def test_unix_forwarder_is_not_the_local_rex_app(self):
         peer = {"kind": "peer", "transport": "unix", "uid": os.getuid(), "pid": 1234}
@@ -370,6 +395,74 @@ class ThemeTests(unittest.TestCase):
         self.assertEqual(current.stat().st_mtime_ns, before)
         with mock.patch.dict(os.environ, {"SSH_TTY": "tty"}):
             self.assertEqual(self.run_cli("sync")[0], 1)
+
+    def test_interactive_graph_integrates_local_and_remote_status_without_legacy_lines(self):
+        self.configure_adapters()
+        app = {"info": {"label": "Work Mac"}}
+
+        def broadcast(entry, found, *, report):
+            self.assertIs(found, app)
+            report.local.sessions = [{"label": "local", "editors": []}]
+            node = report.host("Personal VM")
+            node.status("Neovim", "saved", "selection saved")
+            node.sessions = [{"label": "code", "editors": [{"window": "main", "pane": 2}]}]
+            return True
+
+        with mock.patch.object(theme.theme_output, "enabled", return_value=True), \
+             mock.patch.object(theme, "local_rex", return_value=app), \
+             mock.patch.object(theme, "apply_rex_palette") as palette, \
+             mock.patch.object(theme, "relay_selection", side_effect=broadcast):
+            status, out, err = self.run_cli("set", "nord")
+        self.assertEqual((status, err), (0, ""))
+        palette.assert_called_once_with(self.lookup["nord"], app, announce=False)
+        self.assertIn("THEME DELIVERY", out)
+        self.assertIn("Work Mac", out)
+        self.assertIn("session: code", out)
+        self.assertIn("[nvim] main / pane 2 (detected)", out)
+        self.assertIn("2 editor selections saved / 1 Rex palettes applied", out)
+        self.assertIn("Reload Config", out)
+        self.assertNotIn("Neovim: saved", out)
+        self.assertNotIn("Saved:", out)
+        self.assertEqual(theme.state_path().read_text(), "nord\n")
+
+    def test_interactive_graph_keeps_partial_failures_and_exit_status(self):
+        app = {"info": {"label": "Work Mac"}}
+        with mock.patch.object(theme.theme_output, "enabled", return_value=True), \
+             mock.patch.object(theme, "local_rex", return_value=app), \
+             mock.patch.object(theme, "apply_rex_palette", side_effect=theme.ThemeError("Remote Control is off")), \
+             mock.patch.object(theme, "relay_selection", return_value=True):
+            status, out, err = self.run_cli("set", "nord")
+        self.assertEqual((status, err), (1, ""))
+        self.assertIn("[!!] Remote Control is off", out)
+        self.assertIn("1 editor selections saved / 0 Rex palettes applied", out)
+        self.assertEqual(theme.state_path().read_text(), "nord\n")
+
+    def test_interactive_sync_graph_does_not_reimport_local_palette(self):
+        self.assertEqual(self.run_cli("set", "nord")[0], 0)
+        app = {"info": {"label": "Work Mac"}}
+        with mock.patch.object(theme.theme_output, "enabled", return_value=True), \
+             mock.patch.object(theme, "local_rex", return_value=app), \
+             mock.patch.object(theme, "apply_rex_palette") as palette, \
+             mock.patch.object(theme, "relay_selection", return_value=True) as relay:
+            status, out, err = self.run_cli("sync")
+        self.assertEqual((status, err), (0, ""))
+        self.assertIn("THEME SYNC", out)
+        self.assertIn("not reimported", out)
+        self.assertIn("1 editor selections saved / 0 Rex palettes applied", out)
+        palette.assert_not_called()
+        self.assertIsInstance(relay.call_args.kwargs["report"], theme.theme_output.Report)
+
+    def test_interactive_sync_reports_saved_editor_when_rex_discovery_fails(self):
+        self.assertEqual(self.run_cli("set", "nord")[0], 0)
+        with mock.patch.object(theme.theme_output, "enabled", return_value=True), \
+             mock.patch.object(theme, "local_rex", side_effect=theme.ThemeError("Rex CLI timed out")), \
+             mock.patch.object(theme, "relay_selection") as relay:
+            status, out, err = self.run_cli("sync")
+        self.assertEqual((status, err), (1, ""))
+        self.assertIn("THEME SYNC", out)
+        self.assertIn("Rex CLI timed out", out)
+        self.assertIn("1 editor selections saved / 0 Rex palettes applied", out)
+        relay.assert_not_called()
 
     def test_remote_status_does_not_create_state(self):
         self.assertEqual(self.write_editor("--status").stdout, "Neovim: unset\n")
