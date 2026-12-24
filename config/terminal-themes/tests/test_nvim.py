@@ -278,6 +278,39 @@ io.stdout:write('ok')
         result = subprocess.run(cmd, env=self.env, capture_output=True, text=True, timeout=10)
         self.assertEqual(result.stdout, "ok", result.stderr)
 
+    @unittest.skipUnless((SITE / "opt/glance.nvim").is_dir(), "Glance plugin unavailable")
+    def test_glance_follows_saved_theme_and_live_changes(self):
+        script = r'''
+vim.o.background = 'light'
+require('nightfox').setup()
+require('glance_theme').setup()
+local state = vim.env.XDG_STATE_HOME .. '/terminal-themes'
+vim.fn.mkdir(state, 'p')
+local theme = require('terminal_theme')
+local function hl(name)
+    return vim.api.nvim_get_hl(0, {name = name, link = false})
+end
+for i, id in ipairs({'nordfox', 'dayfox', 'workstation', 'custom-light', 'nordfox'}) do
+    vim.fn.writefile({id}, state .. '/nvim')
+    if i == 1 then theme.setup(function() return true end) else assert(theme.reload(true)) end
+    assert(vim.g.colors_name == id, id)
+    for group, target in pairs({
+        GlancePreviewNormal = 'Normal', GlanceListNormal = 'NormalFloat',
+        GlanceWinBarTitle = 'WinBar', GlanceWinBarFilename = 'WinBar',
+        GlanceWinBarFilepath = 'WinBarNC', GlancePreviewMatch = 'Search',
+        GlanceListMatch = 'Search', GlancePreviewCursorLine = 'CursorLine',
+    }) do
+        assert(vim.deep_equal(hl(group), hl(target)), id .. ': ' .. group)
+    end
+end
+io.stdout:write('ok')
+'''
+        runtime = RUNTIME + [SITE / "opt/glance.nvim"]
+        cmd = ["nvim", "--headless", "-u", "NONE", "-i", "NONE", "-n", "--cmd",
+               "set termguicolors rtp^=" + ",".join(map(str, runtime)), "-c", "lua " + script, "-c", "qa"]
+        result = subprocess.run(cmd, env=self.env, capture_output=True, text=True, timeout=10)
+        self.assertEqual(result.stdout, "ok", result.stderr)
+
     def test_focus_and_resume_reconcile_before_file_events_are_processed(self):
         script = r'''
 local theme = require('terminal_theme')

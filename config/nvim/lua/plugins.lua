@@ -729,14 +729,12 @@ now(function()
 	})
 end)
 
--- ldelossa/glance.nvim
+-- DNLHC/glance.nvim
 now(function()
 	add({
 		source = "DNLHC/glance.nvim",
 	})
-	require("glance").setup({
-		height = 25,
-	})
+	require("glance_theme").setup()
 end)
 
 -- ldelossa/pi-ide.nvim
