@@ -55,7 +55,7 @@
     }
   },
   "extensionChangelogVersions": {
-    "{\"source\":\"npm:@trevonistrevon/pi-loop\",\"scope\":\"user\"}": "0.8.8",
+    "{\"source\":\"npm:@trevonistrevon/pi-loop\",\"scope\":\"user\"}": "0.8.9",
     "{\"source\":\"npm:pi-subagents\",\"scope\":\"user\"}": "0.91.0",
     "{\"source\":\"npm:pi-web-access\",\"scope\":\"user\"}": "0.49.0",
     "{\"source\":\"npm:@aliou/pi-guardrails\",\"scope\":\"user\"}": "0.24.2",

@@ -48,7 +48,8 @@ class PickerTests(unittest.TestCase):
     def picker(self, simulate):
         with mock.patch.object(theme_picker.shutil, 'which', return_value='/test/fzf'), \
              mock.patch.object(theme_picker, 'choose', side_effect=simulate), \
-             mock.patch.object(theme, 'local_rex', return_value=self.app) as rex, \
+             mock.patch.object(theme, 'local_rex', return_value=self.app), \
+             mock.patch.object(theme, 'apply_rex_palette') as rex, \
              mock.patch.object(theme_transport, 'relay', side_effect=self.relay), \
              contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
             status = theme.main(['pick'])
@@ -113,14 +114,14 @@ class PickerTests(unittest.TestCase):
         self.assertFalse(self.current.exists())
 
     def test_doctor_queries_remotes_without_writing_selection(self):
-        hosts = {'hosts': [{'host': {'label': 'linux'}}]}
-        with mock.patch.object(theme_transport, 'rex_json', return_value=hosts), \
-             mock.patch.object(theme_transport, 'send_rex', return_value='dawnfox') as rex, \
+        host_id = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'
+        with mock.patch.object(theme_transport, 'rex_targets', return_value=[('linux', host_id, None)]), \
+             mock.patch.object(theme_transport, 'send_rex', return_value=('dawnfox', None)) as rex, \
              mock.patch.object(theme_transport, 'ssh_sockets', return_value=['control']), \
              mock.patch.object(theme_transport, 'send_ssh', return_value='nord') as ssh, \
              contextlib.redirect_stdout(io.StringIO()) as out:
             self.assertFalse(theme_transport.relay('nord', self.current.parent, 'mac', diagnose=True))
-            rex.assert_called_once_with('linux', 'mac', '--status')
+            rex.assert_called_once_with('linux', host_id, 'mac', 'nord', diagnose=True)
             ssh.assert_called_once_with('control', '--status')
-            self.assertIn('WARN Rex linux: dawnfox', out.getvalue())
+            self.assertIn(f'WARN Rex linux [{host_id}]: dawnfox', out.getvalue())
             self.assertIn('OK SSH control: nord', out.getvalue())

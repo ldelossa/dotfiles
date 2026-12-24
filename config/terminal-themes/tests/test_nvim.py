@@ -17,6 +17,11 @@ import theme
 import theme_transport as transport
 
 
+LOCAL_ID = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
+PERSONAL_ID = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"
+OTHER_ID = "cccccccc-cccc-cccc-cccc-cccccccccccc"
+
+
 class TransportTests(unittest.TestCase):
     def test_only_attached_matching_rex_client_and_one_session(self):
         app = {"connection_state": "connected", "session_ids": ["s1", "s2"],
@@ -24,25 +29,46 @@ class TransportTests(unittest.TestCase):
         for clients in ([], [{**app, "session_ids": []}], [{**app, "connection_state": "disconnected"}],
                         [{**app, "info": {**app["info"], "label": "other"}}]):
             with mock.patch.object(transport, "rex_json", return_value={"clients": clients}) as rex:
-                self.assertFalse(transport.send_rex("server", "mac", "carbonfox"))
+                self.assertFalse(transport.send_rex("server", PERSONAL_ID, "mac", "carbonfox"))
                 self.assertEqual(rex.call_count, 1)
         with mock.patch.object(transport, "rex_json", return_value={"clients": [app, app]}):
             with self.assertRaisesRegex(ValueError, "ambiguous"):
-                transport.send_rex("server", "mac", "carbonfox")
+                transport.send_rex("server", PERSONAL_ID, "mac", "carbonfox")
         summary = "saved carbonfox."
-        success = {"exit_code": 0, "output": f"banner\nNeovim: {summary}\n"}
+        palette = "imported and selected Carbonfox."
+        success = {"exit_code": 0, "output": f"banner\nNeovim: {summary}\nRex: {palette}\n"}
         with mock.patch.object(transport, "rex_json", side_effect=[{"clients": [app]}, success]) as rex:
-            self.assertEqual(transport.send_rex("server", "mac", "carbonfox"), summary)
+            self.assertEqual(transport.send_rex("server", PERSONAL_ID, "mac", "carbonfox"), (summary, palette))
             args = rex.call_args.args
             self.assertEqual(args[:5], ("-S", "server", "do", "-s", "s1"))
-            command = json.loads(args[-1])["command"]
-            self.assertEqual(command[-1], 'exec bash "${XDG_CONFIG_HOME:-$HOME/.config}/terminal-themes/write-nvim-theme.sh" carbonfox')
+            payload = json.loads(args[-1])
+            self.assertEqual(payload["host_id"], PERSONAL_ID)
+            self.assertEqual(payload["command"], ["sh", "-c", transport.REX_HELPER, "theme-sync", "carbonfox"])
             self.assertNotIn("send", args)
+
+        with mock.patch.object(transport, "rex_json", side_effect=[{"clients": [app]}, success]) as rex:
+            transport.send_rex("server", PERSONAL_ID, "mac", "carbonfox", diagnose=True)
+            self.assertEqual(json.loads(rex.call_args.args[-1])["command"][2], f"exec {transport.HELPER} --status")
 
         failure = {"exit_code": 1, "output": "Could not write state: permission denied\n"}
         with mock.patch.object(transport, "rex_json", side_effect=[{"clients": [app]}, failure]):
             with self.assertRaisesRegex(ValueError, "permission denied"):
-                transport.send_rex("server", "mac", "carbonfox")
+                transport.send_rex("server", PERSONAL_ID, "mac", "carbonfox")
+
+    def test_rex_helper_runs_both_adapters_independently_on_mac_only(self):
+        for system, editor_exit, palette_exit in (("Linux", 0, 0), ("Darwin", 1, 0), ("Darwin", 0, 1)):
+            with self.subTest(system=system, editor_exit=editor_exit, palette_exit=palette_exit):
+                shell = f'''uname() {{ echo {system}; }}
+                bash() {{ printf 'editor %s\\n' "$2"; return {editor_exit}; }}
+                python3() {{ printf 'palette %s %s\\n' "$2" "$3"; return {palette_exit}; }}
+                ''' + transport.REX_HELPER
+                result = subprocess.run(["sh", "-c", shell, "theme-sync", "dawnfox"],
+                                        text=True, capture_output=True, timeout=2)
+                expected = ["editor dawnfox"]
+                if system == "Darwin":
+                    expected.append("palette _apply-rex dawnfox")
+                self.assertEqual(result.stdout.splitlines(), expected)
+                self.assertEqual(result.returncode, editor_exit or palette_exit)
 
     def test_ssh_deduplicates_sockets_and_prevents_fallback_login(self):
         with tempfile.TemporaryDirectory(dir="/tmp") as temp, socket.socket(socket.AF_UNIX) as master:
@@ -63,11 +89,35 @@ class TransportTests(unittest.TestCase):
                 self.assertEqual(args[-1], 'bash "${XDG_CONFIG_HOME:-$HOME/.config}/terminal-themes/write-nvim-theme.sh" nord')
 
     def test_failed_rex_host_does_not_prevent_other_deliveries(self):
-        hosts = {"hosts": [{"host": {"label": name}} for name in ("down", "live")]}
-        with tempfile.TemporaryDirectory() as temp, mock.patch.object(transport, "rex_json", return_value=hosts), \
-             mock.patch.object(transport, "send_rex", side_effect=[OSError("offline"), "synced."]) as send:
+        def identity(host=None):
+            if host == "down":
+                raise OSError("offline")
+            return LOCAL_ID if host is None else PERSONAL_ID
+        with tempfile.TemporaryDirectory() as temp, \
+             mock.patch.object(transport, "rex_hosts", return_value=["down", "live"]), \
+             mock.patch.object(transport, "rex_host_id", side_effect=identity), \
+             mock.patch.object(transport, "send_rex", return_value=("synced.", "imported.")) as send:
             self.assertFalse(transport.relay("nord", Path(temp), "mac"))
-            self.assertEqual(send.call_count, 2)
+            send.assert_called_once_with("live", PERSONAL_ID, "mac", "nord", diagnose=False)
+
+    def test_rex_aliases_deliver_once_or_are_all_excluded_without_disabling_ssh(self):
+        identities = {None: LOCAL_ID, "self-alias": LOCAL_ID, "Personal": PERSONAL_ID,
+                      "personal-mac": PERSONAL_ID, "other": OTHER_ID}
+        with tempfile.TemporaryDirectory() as temp, \
+             mock.patch.object(transport, "rex_hosts", return_value=list(identities)[1:]), \
+             mock.patch.object(transport, "rex_host_id", side_effect=lambda host=None: identities[host]), \
+             mock.patch.object(transport, "send_rex", return_value=("synced.", "imported.")) as rex, \
+             mock.patch.object(transport, "ssh_sockets", return_value=["socket"]), \
+             mock.patch.object(transport, "send_ssh", return_value="synced.") as ssh:
+            state = Path(temp)
+            self.assertTrue(transport.relay("nord", state, "mac"))
+            self.assertEqual({call.args[0] for call in rex.call_args_list}, {"Personal", "other"})
+            self.assertEqual(rex.call_count, 2)
+            rex.reset_mock()
+            (state / "rex-exclusions.json").write_text(json.dumps({PERSONAL_ID: "old-label"}))
+            self.assertTrue(transport.relay("nord", state, "mac"))
+            rex.assert_called_once_with("other", OTHER_ID, "mac", "nord", diagnose=False)
+            self.assertEqual(ssh.call_args_list, [mock.call("socket", "nord")] * 2)
 
     @unittest.skipUnless(shutil.which("zsh"), "Zsh unavailable")
     def test_interactive_login_record_lifetime_and_status(self):

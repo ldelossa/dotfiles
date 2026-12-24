@@ -175,40 +175,57 @@ def rex_palette(theme):
     raise ThemeError(f"no Ghostty theme file found for {theme['ghostty']!r}")
 
 
-def local_rex(theme=None):
-    """Find one managed local app. Only import a palette when explicitly supplied."""
-    managed = ROOT.parent / "rex/init.lua"
-    local = config_home() / "rex/init.lua"
-    if sys.platform != "darwin" or not local.is_file() or local.resolve() != managed.resolve():
+def run_local_rex(*args):
+    # A shell inside Rex can inherit another server's address and pane ID.
+    env = {key: value for key, value in os.environ.items() if not key.startswith("REX_")}
+    command = [shutil.which("rex") or "rex", "--autostart=false", "--timeout=3s"]
+    try:
+        return subprocess.run([*command, *args], env=env, text=True, capture_output=True, timeout=5)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise ThemeError(f"Rex CLI did not complete: {exc}") from exc
+
+
+def local_rex_process(principal):
+    # An SSH-forwarded app also appears as a Unix peer, but its peer PID is
+    # the forwarder. Check the process on this Mac before importing any file.
+    pid = principal.get("pid")
+    if (principal.get("kind") != "peer" or principal.get("transport") != "unix"
+            or principal.get("uid") != os.getuid() or type(pid) is not int or pid <= 0):
         return False
-    binary = shutil.which("rex")
-    if not binary:
+    result = subprocess.run(["/bin/ps", "-ww", "-p", str(pid), "-o", "comm="],
+                            text=True, capture_output=True, timeout=2)
+    return result.returncode == 0 and Path(result.stdout.strip()).parts[-4:] == (
+        "Rex.app", "Contents", "MacOS", "Rex",
+    )
+
+
+def local_rex(*, require_managed=True):
+    """Find one macOS Rex app running on this machine."""
+    if sys.platform != "darwin":
+        return False
+    if require_managed:
+        managed = ROOT.parent / "rex/init.lua"
+        local = config_home() / "rex/init.lua"
+        if not local.is_file() or local.resolve() != managed.resolve():
+            return False
+    if not shutil.which("rex"):
         print("Rex: CLI not installed; skipped.")
         return False
 
-    # A shell inside Rex can inherit another server's address and pane ID.
-    env = {key: value for key, value in os.environ.items() if not key.startswith("REX_")}
-    command = [binary, "--autostart=false", "--timeout=3s"]
-
-    def run(*args):
-        try:
-            return subprocess.run([*command, *args], env=env, text=True,
-                                  capture_output=True, timeout=5)
-        except (OSError, subprocess.TimeoutExpired) as exc:
-            raise ThemeError(f"Rex CLI did not complete: {exc}") from exc
-
-    result = run("client", "ls", "--json")
+    result = run_local_rex("client", "ls", "--json")
     if result.returncode:
         print("Rex: could not list local clients; skipped.")
         return False
     try:
-        apps = [client for client in json.loads(result.stdout)["clients"]
+        apps = [client for client in (json.loads(result.stdout)["clients"] or [])
                 if client.get("connection_state") == "connected"
                 and (client.get("info") or {}).get("kind") == "app"
                 and (client.get("info") or {}).get("platform") == "macos"
-                and (client.get("principal") or {}).get("kind") == "peer"]
+                and local_rex_process(client.get("principal") or {})]
     except (ValueError, KeyError, TypeError, AttributeError) as exc:
         raise ThemeError("unrecognized Rex client list") from exc
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise ThemeError(f"could not verify the local Rex app process: {exc}") from exc
     if len(apps) != 1:
         reason = "no local app connected" if not apps else "multiple local apps connected"
         print(f"Rex: {reason}; skipped.")
@@ -217,21 +234,37 @@ def local_rex(theme=None):
     app = apps[0]
     if not app.get("client_id"):
         raise ThemeError("missing Rex client ID")
-    if theme is None:
-        return app
+    return app
+
+
+def apply_rex_palette(theme, app):
     path = rex_palette(theme)
-    result = run("-C", app["client_id"], "do", "client.theme.import", f"path={path}")
+    result = run_local_rex("-C", app["client_id"], "do", "client.theme.import", f"path={path}")
     if result.returncode:
         raise ThemeError(result.stderr.strip() or result.stdout.strip() or "theme import failed")
     print(f"Rex: imported and selected {theme['name']}.")
-    return app
+
+
+def apply_rex_only(args):
+    """Receiver for an attached Mac. No saved host selection or further relay."""
+    _, lookup = load_catalog()
+    if len(args) != 1 or args[0] not in lookup or lookup[args[0]]["id"] != args[0]:
+        raise ThemeError("Expected a canonical Rex theme ID from the receiving catalog")
+    # The sender already selected this host. The receiver need not replace a
+    # user's existing Rex config just to import a palette.
+    app = local_rex(require_managed=False)
+    if app:
+        apply_rex_palette(lookup[args[0]], app)
+    else:
+        print("Rex: no single local app available; palette skipped.")
+    return 0
 
 
 def over_ssh():
     return bool(os.environ.get("SSH_CONNECTION") or os.environ.get("SSH_TTY"))
 
 
-def relay_editors(theme, app, *, diagnose=False):
+def relay_selection(theme, app, *, diagnose=False):
     label = app and app["info"].get("label")
     if diagnose and app and not label:
         print("Rex: missing client label; cannot match remote sessions.", file=sys.stderr)
@@ -253,7 +286,7 @@ def sync(lookup):
     with selection_lock():
         current = require_selection(lookup)
         apply_nvim(current)
-        return 0 if relay_editors(current, local_rex()) else 1
+        return 0 if relay_selection(current, local_rex()) else 1
 
 
 def doctor(themes, lookup):
@@ -277,7 +310,7 @@ def doctor(themes, lookup):
     if current and not over_ssh():
         app = local_rex()
         print('Rex: ' + (f"connected ({app['info'].get('label') or 'unlabelled'})" if app else 'not detected'))
-        ok = relay_editors(current, app, diagnose=True) and ok
+        ok = relay_selection(current, app, diagnose=True) and ok
     print('Checks saved state, not rendered colors.')
     return 0 if ok else 1
 
@@ -288,7 +321,7 @@ def pick(themes, lookup):
     with selection_lock():
         original = require_selection(lookup)
         selection_targets(original)
-        return theme_picker.pick(themes, original["id"], apply_selection, relay_editors)
+        return theme_picker.pick(themes, original["id"], apply_selection, relay_selection)
 
 
 def selection_targets(theme):
@@ -302,11 +335,11 @@ def select_theme(theme):
     # Reject missing palettes before creating a state directory or lock file.
     targets = selection_targets(theme)
     with selection_lock():
-        return apply_selection(theme, relay_editors, targets)
+        return apply_selection(theme, relay_selection, targets)
 
 
 def apply_selection(theme, broadcast, targets=None):
-    """Apply locally under the caller's selection lock, then dispatch editor updates."""
+    """Apply locally under the caller's selection lock, then dispatch remote updates."""
     wezterm, ghostty = targets or selection_targets(theme)
     content = (
         "# Generated by theme set; do not edit.\n"
@@ -341,11 +374,15 @@ def apply_selection(theme, broadcast, targets=None):
     reload_failed = False
     # Apply the live palette under the same lock to preserve selection order.
     # A client failure cannot undo the already-saved shared state.
+    app = None
+    rex_applied = False
     try:
-        rex_applied = local_rex(theme)
+        app = local_rex()
+        if app:
+            apply_rex_palette(theme, app)
+            rex_applied = True
     except ThemeError as exc:
         print(f"Rex: selection saved, but palette could not be applied: {exc}", file=sys.stderr)
-        rex_applied = False
         reload_failed = True
 
     try:
@@ -354,7 +391,7 @@ def apply_selection(theme, broadcast, targets=None):
         print(f"Neovim: {exc}", file=sys.stderr)
         reload_failed = True
 
-    if not over_ssh() and not broadcast(theme, rex_applied):
+    if not over_ssh() and not broadcast(theme, app):
         reload_failed = True
 
     if wezterm:
@@ -375,26 +412,92 @@ def apply_selection(theme, broadcast, targets=None):
     else:
         print("Macuake/Ghostty: no local managed configuration; skipped.")
     if not wezterm and not ghostty and not rex_applied:
-        print("Saved locally only; no terminal was changed. Palette-following Zsh needs no per-theme switch.")
+        print("No local terminal palette was changed. Palette-following Zsh needs no per-theme switch.")
     if over_ssh():
         print("SSH: this selection affects this machine only, not the host terminal. Run theme on the host to change its palette.")
     return 1 if reload_failed else 0
 
 
+def list_rex_hosts():
+    try:
+        labels = theme_transport.rex_hosts()
+    except theme_transport.ERRORS as exc:
+        raise ThemeError(f"Cannot list Rex hosts: {exc}") from exc
+    print("\n".join(labels) if labels else "No Rex host labels available.")
+    return 0
+
+
+def exclusions_command(action, target=None):
+    directory = state_path().parent
+    if action == "exclusions":
+        exclusions = theme_transport.read_exclusions(directory)
+        if not exclusions:
+            print("No Rex hosts excluded.")
+        for host_id, label in sorted(exclusions.items(), key=lambda item: (item[1], item[0])):
+            print(host_id + (f"  {label}" if label != host_id else ""))
+        return 0
+    if over_ssh():
+        raise ThemeError(f"Run theme {action} on the host that sends updates, not over SSH.")
+    with selection_lock():
+        exclusions = theme_transport.read_exclusions(directory)
+        if theme_transport.HOST_ID.fullmatch(target.lower()):
+            host_id = target.lower()
+        elif action == "include":
+            matches = [host_id for host_id, label in exclusions.items() if label == target]
+            if len(matches) != 1:
+                raise ThemeError("Use a unique label or stable host ID from theme exclusions.")
+            host_id = matches[0]
+        else:
+            try:
+                if not target.isprintable() or target not in theme_transport.rex_hosts():
+                    raise ValueError("use an exact label from theme hosts or a stable host ID from theme doctor")
+                host_id = theme_transport.rex_host_id(target)
+            except theme_transport.ERRORS as exc:
+                raise ThemeError(f"Cannot resolve Rex host {target!r}: {exc}") from exc
+        if action == "include":
+            label = exclusions.pop(host_id, None)
+            if label is None:
+                print(f"Rex host {host_id} is not excluded.")
+                return 0
+            print_message = f"Included Rex host {label} ({host_id}). Run theme sync to catch up."
+        else:
+            label = exclusions.setdefault(host_id, target if target.lower() != host_id else host_id)
+            print_message = f"Excluded Rex host {label} ({host_id}) from Rex palette and editor delivery."
+        atomic_write(directory / "rex-exclusions.json", (json.dumps(exclusions, indent=2) + "\n").encode())
+        print(print_message)
+    return 0
+
+
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
+    if argv[:1] == ["_apply-rex"]:
+        try:
+            return apply_rex_only(argv[1:])
+        except (ThemeError, OSError, ValueError) as exc:
+            print(f"Rex: {exc}", file=sys.stderr)
+            return 1
     completion = argv == ["_complete"]
     parser = argparse.ArgumentParser(prog="theme", description=__doc__)
     sub = parser.add_subparsers(dest="action")
     sub.add_parser("list", help="List curated palettes and aliases")
     sub.add_parser("current", help="Show the saved selection, not unverified live colors")
     sub.add_parser("pick", help="Browse live themes on all hosts; Esc restores the starting theme")
-    sub.add_parser("sync", help="Resend the saved theme to local and remote editors")
-    sub.add_parser("doctor", help="Check local adapters and compare saved editor selections")
-    setter = sub.add_parser("set", help="Save a palette for local WezTerm, Ghostty and Rex configurations")
+    sub.add_parser("sync", help="Resend the saved theme to editors and remote Rex apps")
+    sub.add_parser("doctor", help="Check adapters, Rex host IDs and saved editor selections")
+    sub.add_parser("hosts", help="List Rex host labels you can pass to theme exclude")
+    sub.add_parser("exclusions", help="List Rex hosts excluded from theme delivery")
+    sub.add_parser("exclude", help="Skip Rex palette and editor delivery to a host").add_argument(
+        "host", help="Exact Rex host label or stable server host ID")
+    sub.add_parser("include", help="Re-enable Rex theme delivery to a host").add_argument(
+        "host", help="Saved exclusion label or stable server host ID")
+    setter = sub.add_parser("set", help="Save a palette and apply it on this host and attached Rex hosts")
     setter.add_argument("id", help="Palette ID or alias from theme list")
     args = parser.parse_args([] if completion else argv)
     try:
+        if args.action == "hosts":
+            return list_rex_hosts()
+        if args.action in ("exclude", "include", "exclusions"):
+            return exclusions_command(args.action, getattr(args, "host", None))
         themes, lookup = load_catalog()
         if completion:
             for entry in themes:

@@ -1,5 +1,7 @@
--- Run by `rex -S HOST do -s SESSION` on the Mac. The detached block runs
--- on the session's host. No window is created and no existing pane gets input.
+-- The detached block runs on the attached session's host without opening a
+-- window or sending input to an existing pane. Reject a repointed host alias.
+local server = assert(rex.call("server.status", {}))
+assert(server.host_id == rex.args.host_id, "Rex host identity changed during theme delivery")
 local block = assert(rex.call("session.new_block", {
   session_id = rex.session_id,
   flavor = "com.superlogical.terminal.shell",
@@ -10,7 +12,7 @@ local block = assert(rex.call("session.new_block", {
   },
 }))
 local ok, result = pcall(function()
-  local event, err = rex.wait("terminal.child_exited", { block_id = block.block_id }, 6)
+  local event, err = rex.wait("terminal.child_exited", { block_id = block.block_id }, 13)
   local output = assert(rex.call("com.superlogical.terminal.format", {
     session_id = rex.session_id,
     block_id = block.block_id,

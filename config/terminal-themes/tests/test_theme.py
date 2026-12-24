@@ -51,7 +51,8 @@ class ThemeTests(unittest.TestCase):
         (self.config / "rex/init.lua").symlink_to(ROOT.parent / "rex/init.lua")
         for patch in (mock.patch.object(theme, "apply_nvim"),
                       mock.patch.object(theme.sys, "platform", "darwin"),
-                      mock.patch.object(theme.shutil, "which", return_value="/bin/rex")):
+                      mock.patch.object(theme.shutil, "which", return_value="/bin/rex"),
+                      mock.patch.object(theme, "local_rex_process", side_effect=lambda p: p["kind"] == "peer")):
             patch.start()
             self.addCleanup(patch.stop)
 
@@ -74,7 +75,7 @@ class ThemeTests(unittest.TestCase):
             status, out, err = self.run_cli("set", "nord")
         self.assertEqual((status, err), (0, ""))
         self.assertIn("Rex: imported and selected Nord.", out)
-        self.assertNotIn("no terminal was changed", out)
+        self.assertNotIn("No local terminal palette was changed", out)
         self.assertEqual(theme.state_path().read_text(), "nord\n")
         commands = [call.args[0] for call in run.call_args_list]
         base = ["/bin/rex", "--autostart=false", "--timeout=3s"]
@@ -117,6 +118,65 @@ class ThemeTests(unittest.TestCase):
         self.assertGreater(wezterm.stat().st_mtime_ns, 1_000_000)
         self.assertEqual(theme.state_path().read_text(), "dracula\n")
         self.assertIn("theme = Dracula\n", (ghostty.parent / "current-theme.conf").read_text())
+
+    def test_unix_forwarder_is_not_the_local_rex_app(self):
+        peer = {"kind": "peer", "transport": "unix", "uid": os.getuid(), "pid": 1234}
+        with mock.patch.object(theme.subprocess, "run", side_effect=[
+            subprocess.CompletedProcess([], 0, stdout="/usr/libexec/sshd-session: user@notty\n"),
+            subprocess.CompletedProcess([], 0, stdout="/Applications/Rex.app/Contents/MacOS/Rex\n"),
+        ]) as run:
+            self.assertFalse(theme.local_rex_process({**peer, "pid": "1234"}))
+            run.assert_not_called()
+            self.assertFalse(theme.local_rex_process(peer))
+            self.assertTrue(theme.local_rex_process(peer))
+
+    def test_rex_receiver_applies_palette_only_and_requires_canonical_id(self):
+        app = {"client_id": "client:local"}
+        with mock.patch.object(theme, "local_rex", return_value=app) as discover, \
+             mock.patch.object(theme, "apply_rex_palette") as apply, \
+             mock.patch.object(theme.theme_transport, "relay") as relay:
+            self.assertEqual(self.run_cli("_apply-rex", "catppuccin")[0], 1)
+            self.assertEqual(self.run_cli("_apply-rex", "--status")[0], 1)
+            self.assertEqual(self.run_cli("_apply-rex", "nord")[0], 0)
+            discover.assert_called_once_with(require_managed=False)
+            apply.assert_called_once_with(self.lookup["nord"], app)
+            relay.assert_not_called()
+        self.assertFalse(self.state.exists())
+        self.assertFalse(self.config.exists())
+
+    def test_hosts_lists_exact_available_labels_without_probing_or_writing_state(self):
+        records = [{"host": {"label": label}} for label in ("Macbook Personal", "personal-mac", "Macbook Personal")]
+        records.append({"host": {"label": "pending"}, "held": True})
+        with mock.patch.object(theme.theme_transport, "rex_json", return_value={"hosts": records}) as rex, \
+             mock.patch.object(theme, "load_catalog") as catalog:
+            self.assertEqual(self.run_cli("hosts"), (0, "Macbook Personal\npersonal-mac\n", ""))
+            rex.assert_called_once_with("hosts")
+            catalog.assert_not_called()
+        self.assertFalse(self.state.exists())
+
+    def test_hosts_reports_rex_error(self):
+        with mock.patch.object(theme.theme_transport, "rex_json", side_effect=OSError("rex unavailable")):
+            self.assertEqual(self.run_cli("hosts"), (1, "", "theme: Cannot list Rex hosts: rex unavailable\n"))
+
+    def test_exclusions_resolve_labels_and_remain_editable_offline(self):
+        host_id = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"
+        with mock.patch.object(theme.theme_transport, "rex_hosts", return_value=["Personal"]), \
+             mock.patch.object(theme.theme_transport, "rex_host_id", return_value=host_id) as identify:
+            self.assertEqual(self.run_cli("exclude", "wrong")[0], 1)
+            identify.assert_not_called()
+            self.assertEqual(self.run_cli("exclude", "Personal")[0], 0)
+            identify.assert_called_once_with("Personal")
+        path = theme.state_path().with_name("rex-exclusions.json")
+        self.assertEqual(json.loads(path.read_text()), {host_id: "Personal"})
+        self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+        self.assertIn(f"{host_id}  Personal", self.run_cli("exclusions")[1])
+        with mock.patch.object(theme.theme_transport, "rex_json") as rex:
+            self.assertEqual(self.run_cli("include", "Personal")[0], 0)
+            self.assertEqual(self.run_cli("exclude", host_id)[0], 0)
+            self.assertEqual(self.run_cli("include", host_id)[0], 0)
+            rex.assert_not_called()
+        self.assertIn("No Rex hosts excluded", self.run_cli("exclusions")[1])
+        self.assertFalse(theme.state_path().exists())
 
     def test_rex_everforest_has_verified_medium_fallback(self):
         palette = ROOT / "rex-palettes/Everforest Dark Medium"
@@ -197,7 +257,7 @@ class ThemeTests(unittest.TestCase):
         status, out, err = self.run_cli("set", "catppuccin")
         self.assertEqual((status, err), (0, ""))
         self.assertEqual(theme.state_path().read_text(), "catppuccin-mocha\n")
-        self.assertIn("no terminal was changed", out)
+        self.assertIn("No local terminal palette was changed", out)
         self.assertFalse(self.config.exists())
         self.assertEqual(self.run_cli("current")[0], 0)
 
@@ -287,7 +347,7 @@ class ThemeTests(unittest.TestCase):
             self.assertEqual(relay.call_count, 1)
             self.assertEqual(rex.call_count, 1)
 
-    def test_sync_replays_editor_state_only_and_doctor_cannot_write(self):
+    def test_sync_relays_without_reimporting_local_rex_and_doctor_cannot_write(self):
         self.assertEqual(self.run_cli("sync")[0], 1)
         self.assertFalse(theme.state_path().exists())
         self.assertEqual(self.run_cli("set", "nord")[0], 0)

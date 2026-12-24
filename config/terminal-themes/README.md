@@ -24,7 +24,7 @@ source ~/zsh.d/theme.sh
 source ~/zsh.d/palette.sh
 ```
 
-The selector needs Python 3 on the machine where you run it, with no third-party packages.
+The selector needs Python 3 on the machine where you run it and on Macs receiving Rex palettes, with no third-party packages.
 The palette-following shell configuration itself does not require Python, a selected theme ID, or an installed terminal GUI on an SSH node.
 WezTerm and Ghostty provide the named terminal resources.
 Neovim's existing MiniDeps setup installs missing editor plugins when Neovim starts, not during `theme set`.
@@ -35,9 +35,13 @@ Neovim's existing MiniDeps setup installs missing editor plugins when Neovim sta
 theme                     # usage and saved selection
 theme list                # curated choices, descriptions, light/dark, aliases
 theme current             # saved choice, not an assertion about live GUI colors
-theme pick                # fuzzy live selection on the host and connected editors
-theme sync                # resend the saved ID after connecting to a host
-theme doctor              # inspect configured adapters and compare saved IDs
+theme pick                # fuzzy live selection on this host and eligible remotes
+theme sync                # resend to editors and attached hosts' Rex apps
+theme doctor              # inspect adapters, Rex host IDs, and saved editor IDs
+theme hosts               # list exact Rex labels accepted by theme exclude
+theme exclude 'Rex host label'  # skip both Rex palette and editor delivery over Rex
+theme exclusions          # list exclusions and stable server host IDs
+theme include 'Rex host label'  # remove the saved exclusion; then run theme sync
 theme set everforest
 theme set carbonfox
 theme set dawnfox
@@ -59,7 +63,7 @@ Run `theme pick` in an interactive host terminal with fzf installed (tested with
 If you have no saved theme yet, first use `theme set nord` or another starting ID.
 The current theme comes first.
 Filter by typing, then move with the arrow keys or Ctrl-N/Ctrl-P.
-Focusing a result really changes your selection, local palettes and Neovim instances, including those on connected hosts.
+Focusing a result really changes your selection, local and eligible remote Rex palettes, and Neovim instances on connected hosts.
 Macuake still requires a manual reload to show its terminal palette.
 **Enter** keeps the selected result.
 **Escape** or **Ctrl-C** reapplies the original saved theme to the same adapters and all eligible remote accounts.
@@ -73,9 +77,9 @@ A forced process kill or machine crash can leave the last applied preview select
 
 ### Sync and diagnostics
 
-Run `theme sync` on the host to resend the saved ID to local and connected remote editors without reimporting Rex palettes or reloading WezTerm.
+Run `theme sync` on the host to resend the saved ID to local and connected remote editors and to eligible remote Rex apps, without reimporting the local Rex palette or reloading WezTerm.
 This is manual, not an automatic connection hook.
-Run `theme doctor` to validate the catalog, compare the saved terminal and local editor IDs, inspect terminal configuration and fzf availability, and check matching remote accounts.
+Run `theme doctor` to validate the catalog, inspect terminal configuration and fzf availability, compare editor IDs, and see the stable IDs of Rex hosts.
 The same SSH and Rex eligibility rules apply as for selection.
 Doctor invokes the receiver's read-only `--status` operation and does not write theme state.
 It can contact configured Rex hosts and use a temporary detached block just like sync.
@@ -88,7 +92,7 @@ A matching ID is not a guarantee that a GUI repainted or an editor successfully 
 2. Update the dedicated Ghostty include when a managed local Ghostty config is present.
 3. Save the canonical ID in local user state.
 4. Import and select the matching palette in a running local Rex app when the Rex adapter is available.
-5. Write the local Neovim selection and deliver the same ID to eligible remote accounts.
+5. Write the local Neovim selection and deliver the same ID to eligible remote accounts, including a palette import on attached Mac Rex hosts.
 6. Request WezTerm's normal automatic config reload by updating its main config file's timestamp, without rewriting its contents.
 7. Explain that Macuake needs its existing reload control.
 
@@ -107,11 +111,24 @@ If no adapter applies the selection, it is saved locally only and the command re
 ### Rex
 
 Link `config/rex` using the repository's normal config links, put `rex` on `PATH`, and enable **Remote Control** in the Rex app if you want `theme set` to switch its palette.
-The palette import targets one running local macOS Rex app and does not launch the app or change the Remote Control setting.
-The Neovim adapter separately contacts configured Rex servers as described below.
-If Rex is closed or live application fails, the shared selection is still saved.
-Repeat `theme set <id>` when Rex is running to apply it there.
+The local import targets one running macOS Rex app and does not launch the app or change the Remote Control setting.
+By default, an attached Mac host also imports the palette in its own Rex app, not in viewer apps connected from other devices.
+One import covers every session displayed in that app.
+The receiver checks the local process behind each candidate Unix peer and skips the import if it cannot identify exactly one running `Rex.app` for the account.
+On each receiving Mac, update the checkout behind the `config/terminal-themes` link, ensure `python3` and `rex` are on the server account's `PATH`, and enable **Remote Control** in its local Rex app.
+Receiving does not require replacing the Mac's Rex config.
+A remote import does not rewrite `terminal-themes/current` or change that host's WezTerm or Ghostty config.
+If Rex is closed or live application fails, the sender's selection is still saved.
+Repeat `theme set <id>` for the local app or `theme sync` for remote apps once Rex is running.
 Rex manages its own light and dark appearance settings.
+
+Run `theme hosts` on the sending machine to list exact labels from Rex's configured host list without probing individual hosts.
+Use `theme exclude '<exact Rex host label>'` to skip both Rex palette and Neovim delivery over Rex to that host.
+The command resolves the label to the server's stable host ID, so alternate labels for the same server cannot bypass the exclusion.
+You can pass the stable ID from `theme doctor` instead, including when that host is offline.
+`theme exclusions` lists the saved entries, and `theme include '<saved label or host ID>'` removes one.
+Changes apply to future sends and do not undo already applied themes.
+Plain SSH delivery uses its existing rules and is not affected by Rex exclusions.
 
 Rex imports Ghostty palette files from the local config or installed Ghostty or Macuake resources.
 If `Everforest Dark Med` is missing, the Rex adapter uses the included Everforest Dark Medium palette exported from WezTerm.
@@ -139,9 +156,9 @@ The receiver uses Bash and standard Unix utilities, not Python, a Neovim CLI or 
 On the Mac, disable **Settings > Terminal > Colors > Force Theme Palette for Text** to preserve RGB syntax colors.
 The dotfiles preferences action now disables that setting, but reapplying the entire action also changes other preferences and imports Nord.
 
-The host and both remote transports invoke `bash …/terminal-themes/write-nvim-theme.sh <canonical-id>`.
+The host and both remote transports invoke `bash …/terminal-themes/write-nvim-theme.sh <canonical-id>` for Neovim.
 It checks the ID against the receiving catalog, then atomically replaces the local `terminal-themes/nvim` file in the state directory.
-It never changes a remote terminal selection or forwards an update.
+The editor writer itself never changes a terminal palette or forwards an update.
 The state directory must be the same for the receiving command and the editor on that machine.
 No file is shared between machines.
 
@@ -157,13 +174,13 @@ The most recent selection wins across all sessions of that account, even session
 New editors read `terminal-themes/nvim`, falling back to `terminal-themes/current` from older installations, then the existing desktop light/dark preference if neither exists.
 The catalog names the native scheme alongside `mode`; the two custom choices use mini.base16 with the original Ghostty accents.
 
-**Rex remote hosts:** After a successful local import, the selector queries the configured `rex hosts` entries using `rex -S`.
-This can contact servers even if no session is attached, using Rex's own transport (including SSH for `ssh://` entries).
-Only servers with a connected Mac app matching the local client's label and an attached session receive the helper.
+**Rex remote hosts:** When the sender detects a managed local Rex app, the selector queries the configured `rex hosts` entries using `rex -S`.
+Discovery can contact servers even if no session is attached, using Rex's own transport (including SSH for `ssh://` entries).
+Only non-excluded servers with a connected Mac app matching the sender's label and an attached session receive the helper.
 Keep client labels unique and consistent between servers.
-One detached block runs the helper per matching host, without opening a tab, moving focus or sending text to a pane.
+One detached block per stable server ID writes Neovim state and, on macOS, separately attempts the palette import, without opening a tab, moving focus or sending text to a pane.
 Rex captures the helper summary or error before closing that block.
-This requires Rex Remote Control for the local import and the Rex server's terminal block API on the remote host.
+Linux Rex hosts still only need the Bash editor writer.
 
 **Ordinary SSH:** Open a new local Zsh or source `~/zsh.d/ssh.sh` and reconnect using `ssh [user@]host` or `s [user@]host`.
 Only interactive logins with an existing OpenSSH control socket at switch time participate.
@@ -292,7 +309,7 @@ Macuake currently forces libghostty's dark appearance branch, but choosing an ex
 - `config/terminal-themes/theme.py`: Python standard-library host selector, diagnostics and local Rex adapter.
 - `config/terminal-themes/theme_picker.py`: fzf focus events, live selection and cancellation.
 - `config/terminal-themes/write-nvim-theme.sh`: local and remote editor state writer.
-- `config/terminal-themes/theme_transport.py` and `rex_apply_nvim.lua`: SSH and Rex editor delivery.
+- `config/terminal-themes/theme_transport.py` and `rex_apply_nvim.lua`: SSH and Rex delivery (editor state and remote Mac palettes).
 - `config/nvim/lua/terminal_theme.lua`: startup, directory watcher, custom palettes and desktop fallback.
 - `zsh.d/ssh.sh`: interactive control socket registration.
 - `config/terminal-themes/rex-palettes/Everforest Dark Medium`: Rex-only fallback for Everforest Dark Medium.
@@ -309,6 +326,7 @@ Runtime locations:
 ${XDG_STATE_HOME:-$HOME/.local/state}/terminal-themes/current
 ${XDG_STATE_HOME:-$HOME/.local/state}/terminal-themes/nvim
 ${XDG_STATE_HOME:-$HOME/.local/state}/terminal-themes/connections/ssh-*
+${XDG_STATE_HOME:-$HOME/.local/state}/terminal-themes/rex-exclusions.json
 ${XDG_STATE_HOME:-$HOME/.local/state}/terminal-themes/.lock
 ${XDG_CONFIG_HOME:-$HOME/.config}/ghostty/current-theme.conf
 ```
@@ -354,7 +372,7 @@ Tests use temporary HOME/XDG directories for state-changing operations.
 The editor tests use disposable headless processes without the socket alias with installed MiniDeps plugins, a fake SSH executable, and mocked remote transports.
 They never run a command on a remote machine or change a running Rex app.
 They cover catalog validation, aliases, all Fox choices, state/permission errors, rollback, missing adapters, SSH behavior, shell completion, and palette-relative shell roles.
-The Rex adapter tests mock client discovery, remote-target exclusion, and import refusal, so they never change a running app.
+The Rex tests mock client discovery, alias deduplication, host exclusions, and import refusal, so they never change a running app.
 With the GitHub Neovim plugin installed, the headless editor test compares all 11 native schemes against their bundled foreground, background and 16 ANSI slots.
 Picker tests exercise cancellation, interruption and final delivery order without targeting real applications.
 Headless integration tests exercise all 72 selections through the actual installed WezTerm and Ghostty CLIs when available.
