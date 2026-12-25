@@ -127,6 +127,7 @@ rex.action{
 -- Tabs
 rex.bind("alt+tab", "dotfiles_last_used_tab")
 rex.bind("ctrl+alt+tab", "dotfiles_last_used_session")
+rex.bind("alt+shift+tab", "dotfiles_last_used_session")
 -- Neovim uses Ctrl+Tab for the alternate buffer and Minuet.
 rex.unbind("ctrl+tab", "client.tab.next")
 rex.bind("ctrl+alt+t", "client.tab.new")

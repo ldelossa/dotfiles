@@ -1,6 +1,6 @@
 {
   "$schema": "https://pi.dev/schemas/settings.schema.json",
-  "lastChangelogVersion": "1.10.0",
+  "lastChangelogVersion": "1.11.0",
   "theme": "system",
   "quietStartup": "header",
   "treeFilterMode": "no-tools",
@@ -62,5 +62,13 @@
     "{\"source\":\"npm:pi-theme-picker\",\"scope\":\"user\"}": "0.1.2",
     "{\"source\":\"git:github.com/ldelossa/pi-plan-mode\",\"scope\":\"user\"}": "0.26.2",
     "{\"source\":\"git:github.com/edlsh/pi-ask-user@4181576a89fa1163f263961574d136c29e6d5155\",\"scope\":\"user\"}": "0.17.2"
+  },
+  "compaction": {
+    "enabled": true,
+    "modelOverrides": {
+      "openai-codex/gpt-6.3-astra": {
+        "thresholdPercent": 90
+      }
+    }
   }
 }
