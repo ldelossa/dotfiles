@@ -4,7 +4,6 @@
 -- Resume an existing Pi-Bolt conversation after a Rex server restart.
 rex.set("resume.trust.pi-bolt", {
   command = { "pi-bolt", "--session", rex.match.uuid },
-  dir = "~/git",
 })
 
 -- Resume a Neovim session after a Rex server restart.
