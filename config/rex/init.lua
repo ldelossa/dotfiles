@@ -91,12 +91,21 @@ rex.action{
 local function switch_to_recent_focus(ctx, same_session)
   if not ctx.session_id then return end
 
-  local filter
+  local filter, tabs
   if same_session then
     local view, err = rex.session.view{}
     if not view then error(err, 0) end
-    if not view.active_window_id then return end
-    filter = { session_id = ctx.session_id, not_window_id = view.active_window_id }
+    tabs = view.windows or {}
+    -- The app can still be showing a different tab from the server's active one.
+    local current = view.active_window_id
+    for _, tab in ipairs(tabs) do
+      if ctx.block_id and tab.focused_block_id == ctx.block_id then
+        current = tab.window_id
+        break
+      end
+    end
+    if not current then return end
+    filter = { session_id = ctx.session_id, not_window_id = current }
   else
     filter = { not_session_id = ctx.session_id }
   end
@@ -105,14 +114,23 @@ local function switch_to_recent_focus(ctx, same_session)
   if not target then error(err, 0) end
   if not target.reversed then return end
 
-  -- focus_history.reverse already focused the block and made its window the
-  -- session's active window, so the app follows within the current session.
-  if type(rex.client.perform) == "function" then
-    if target.session_id == ctx.session_id then return end
+  -- History moves server focus, not necessarily the visible tab. session.view
+  -- is in app tab order, so no session ID needs to cross server boundaries.
+  if same_session then
+    for index, tab in ipairs(tabs) do
+      if tab.window_id == target.window_id then
+        rex.client.queue("client.tab.goto", { index = index })
+        return
+      end
+    end
+    return
+  end
 
-    -- rex.client.queue resolves session IDs against the app's own local
-    -- server, which fails for sessions hosted elsewhere. Ask through this
-    -- server's connection instead, so the ID is looked up on the right host.
+  -- Cross-session only. rex.client.queue resolves session IDs against the
+  -- app's own local server, which fails for sessions hosted elsewhere. On
+  -- newer servers, ask through this server's connection instead, so the ID
+  -- is looked up on the right host.
+  if type(rex.client.perform) == "function" then
     local _, perform_err = rex.client.perform{
       action = "session.select",
       args = { session_id = target.session_id, window_id = target.window_id },
@@ -122,7 +140,8 @@ local function switch_to_recent_focus(ctx, same_session)
     -- session.select returns no result, so only the error tells success apart.
     if perform_err ~= nil then error(perform_err, 0) end
   else
-    -- Rex 1.0.1: rex.client.perform does not exist. Queue the select as before.
+    -- Rex 1.0.1: rex.client.perform does not exist. Queue the select; works
+    -- for sessions hosted on the app's local server only.
     rex.client.queue("session.select", {
       session_id = target.session_id,
       window_id = target.window_id,
