@@ -103,12 +103,23 @@ local function switch_to_recent_focus(ctx, same_session)
 
   local target, err = rex.call("focus_history.reverse", filter)
   if not target then error(err, 0) end
-  if target.reversed then
-    rex.client.queue("session.select", {
-      session_id = target.session_id,
-      window_id = target.window_id,
-    })
-  end
+  if not target.reversed then return end
+
+  -- focus_history.reverse already focused the block and made its window the
+  -- session's active window, so the app follows within the current session.
+  if target.session_id == ctx.session_id then return end
+
+  -- rex.client.queue resolves session IDs against the app's own local
+  -- server, which fails for sessions hosted elsewhere. Ask through this
+  -- server's connection instead, so the ID is looked up on the right host.
+  local _, perform_err = rex.client.perform{
+    action = "session.select",
+    args = { session_id = target.session_id, window_id = target.window_id },
+    origin = ctx.origin,
+    timeout_ms = 3000,
+  }
+  -- session.select returns no result, so only the error tells success apart.
+  if perform_err ~= nil then error(perform_err, 0) end
 end
 
 rex.action{
