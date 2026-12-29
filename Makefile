@@ -91,6 +91,7 @@ link-pi:
 	ln -s $(HOME)/git/dotfiles/config/pi/ask-user.json $(HOME)/.pi/agent/ask-user.json
 	mkdir -p $(HOME)/.pi/agent/extensions
 	ln -sf $(HOME)/git/dotfiles/config/pi/extensions/session-branches.ts $(HOME)/.pi/agent/extensions/session-branches.ts
+	ln -sf $(HOME)/git/dotfiles/config/pi/extensions/clipboard-osc52.ts $(HOME)/.pi/agent/extensions/clipboard-osc52.ts
 	cd $(HOME)/git/dotfiles/config/pi/extensions/edit-last && npm ci --omit=dev --ignore-scripts
 	ln -sfn $(HOME)/git/dotfiles/config/pi/extensions/edit-last $(HOME)/.pi/agent/extensions/edit-last
 

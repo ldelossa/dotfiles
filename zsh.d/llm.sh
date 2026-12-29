@@ -23,11 +23,6 @@ export AICHAT_CONFIG_DIR=$HOME/.config/aichat
 export LLM_MODEL=claude-4-sonnet
 export LLM_SESSION=default
 
-# Rex can show a pi session from another Mac without SSH variables, so pi
-# would only copy to the clipboard of the machine it runs on. Also send
-# copies through the terminal (OSC 52) to reach the viewing Mac's clipboard.
-export PI_CLIPBOARD_OSC52=1
-
 function llm-set-session() {
 	LLM_SESSION="$1"
 }
