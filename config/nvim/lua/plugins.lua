@@ -217,7 +217,7 @@ later(function()
 end)
 later(function()
 	require("mini.completion").setup({
-		delay = { completion = 10 ^ 7 },
+		delay = { completion = 10 ^ 7, signature = 10 ^ 7 },
 		lsp_completion = {
 			source_func = "omnifunc",
 		},
