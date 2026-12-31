@@ -861,8 +861,9 @@ now(function()
 		source = "MeanderingProgrammer/render-markdown.nvim",
 	})
 	require("render-markdown").setup({
-		-- Raw Markdown by default; ReaderMode enables rendering per buffer.
+		-- Raw Markdown by default; ReaderMode renders the buffer in every mode.
 		enabled = false,
+		render_modes = true,
 		anti_conceal = { enabled = false },
 		heading = {
 			-- position = "inline",
