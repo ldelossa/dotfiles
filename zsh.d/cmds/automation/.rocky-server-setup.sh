@@ -170,6 +170,10 @@ cd dotfiles || exit
 git remote remove origin
 git remote add origin git@github.com:ldelossa/dotfiles
 make all
+
+log "Installing rumdl (Markdown language server)..."
+bash ./scripts/install-rumdl.sh || exit 1
+
 # special step here to avoid kitty.conf being checked into git
 echo 'include kitty_include.conf' > ~/.config/kitty/kitty.conf
 cd /tmp || exit

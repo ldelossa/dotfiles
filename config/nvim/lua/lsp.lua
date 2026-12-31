@@ -47,6 +47,14 @@ config('pyright',
 enable('pyright')
 
 -- now LSPs that require a divergent configuration.
+config('rumdl', {
+	init_options = {
+		disableRules = { 'MD013' }, -- Prefer soft wrapping over a line-length limit.
+		enableAutoFix = false,
+	},
+})
+enable('rumdl')
+
 config('gopls', {
 	settings = {
 		gopls = {
