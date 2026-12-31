@@ -9,7 +9,7 @@ map("n", "<leader>yf", function() vim.fn.setreg("+", vim.fn.expand("%:t")) end, 
 map("n", "<leader>n", "<cmd>lua require('mini.notify').show_history()<cr>", { silent = true, desc = "notifications" })
 
 -- leader w for write
-map({ "n", "v", "o", "i", "c", "t" }, "<leader>w", "<cmd>w<cr>", { silent = true, desc = "write" })
+map({ "n", "x" }, "<leader>w", "<cmd>w<cr>", { silent = true, desc = "write" })
 
 -- Arrow keys to adjust window size
 map("n", "<S-Right>", "<cmd>vertical resize +5<cr>", opts)
