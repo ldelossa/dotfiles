@@ -45,6 +45,9 @@ function gpt() {
 
 alias gptdoc="cat <<'EOF' | gpt "
 
+# Link Pi-Bolt directly on Linux so Rex can verify its resume command.
+export PIBOLT_NO_LAUNCHER=1
+
 if which pi-bolt &> /dev/null; then
 	alias pi="pi-bolt"
 fi
