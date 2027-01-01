@@ -44,6 +44,8 @@ local function apply(entry)
 	if vim.o.background ~= entry.mode then
 		vim.g.colors_name = nil
 		vim.o.background = entry.mode
+		-- Schemes like GitHub skip clearing old plugin overrides when colors_name is nil.
+		if not entry.custom then vim.cmd("highlight clear") end
 	end
 	if entry.nvim == "sonokai" then
 		-- All six variants share a colorscheme file. Reset when returning to default.

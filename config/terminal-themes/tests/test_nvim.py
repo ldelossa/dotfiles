@@ -278,6 +278,50 @@ io.stdout:write('ok')
         result = subprocess.run(cmd, env=self.env, capture_output=True, text=True, timeout=10)
         self.assertEqual(result.stdout, "ok", result.stderr)
 
+    @unittest.skipUnless(all((SITE / 'opt' / plugin).is_dir() for plugin in
+                             ('github-nvim-theme', 'barbar.nvim', 'nvim-web-devicons')),
+                         'Needs GitHub, Barbar and web-devicons')
+    def test_barbar_highlights_survive_light_dark_round_trips(self):
+        script = r'''
+require('github-theme').setup()
+require('nightfox').setup()
+require('nvim-web-devicons').setup()
+require('barbar').setup()
+local state = vim.env.XDG_STATE_HOME .. '/terminal-themes'
+vim.fn.mkdir(state, 'p')
+local theme = require('terminal_theme')
+local function select_theme(id)
+    vim.fn.writefile({id}, state .. '/nvim')
+    assert(theme.reload(true) and vim.g.colors_name == id:gsub('-', '_'), id)
+end
+-- Nightfox overrides the public Buffer groups. Barbar's internal defaults
+-- alone can look correct even while the displayed tabs retain those overrides.
+local function tabs()
+    local result = {}
+    for _, group in ipairs({'BufferCurrent', 'BufferInactive', 'BufferCurrentMod', 'BufferInactiveSign'}) do
+        local hl = vim.api.nvim_get_hl(0, {name = group, link = false})
+        result[group] = {fg = hl.fg, bg = assert(hl.bg, group)}
+    end
+    return result
+end
+for _, pair in ipairs({{'github-light-default', 'nordfox'}, {'github-dark-default', 'dayfox'}}) do
+    select_theme(pair[1])
+    local expected = tabs()
+    select_theme(pair[2])
+    assert(not vim.deep_equal(tabs(), expected), pair[2])
+    select_theme(pair[1])
+    local actual = tabs()
+    for group, colors in pairs(expected) do
+        assert(vim.deep_equal(actual[group], colors), pair[1] .. ': stale ' .. group)
+    end
+end
+'''
+        runtime = RUNTIME + [SITE / 'opt' / name for name in ('github-nvim-theme', 'barbar.nvim', 'nvim-web-devicons')]
+        cmd = ['nvim', '--headless', '-u', 'NONE', '-i', 'NONE', '-n', '--cmd',
+               'set termguicolors rtp^=' + ','.join(map(str, runtime)), '-l', '-']
+        result = subprocess.run(cmd, input=script, env=self.env, capture_output=True, text=True, timeout=10)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     @unittest.skipUnless((SITE / "opt/glance.nvim").is_dir(), "Glance plugin unavailable")
     def test_glance_follows_saved_theme_and_live_changes(self):
         script = r'''
