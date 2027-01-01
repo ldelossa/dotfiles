@@ -142,22 +142,14 @@ if is_running_in_tmux() and is_running_in_ssh() then
 	vim.opt.clipboard = "unnamedplus" -- allows neovim to access the system clipboard
 end
 
--- A shell launched by a remote Rex server can have REX_BLOCK but no SSH_CONNECTION.
--- If there is no native provider, send ordinary yanks to Rex without querying its clipboard on p.
+-- Remote Rex shells can lack SSH_CONNECTION. Keep unnamedplus and use the
+-- focused Rex client's clipboard for both yanks and puts if no provider exists.
 if vim.env.REX_BLOCK and not is_running_in_ssh() and not is_running_in_tmux()
-	and vim.fn["provider#clipboard#Executable"]() == "" then
-	vim.opt.clipboard:remove("unnamedplus")
-	local copy = require("vim.ui.clipboard.osc52").copy("+")
-	vim.api.nvim_create_autocmd("TextYankPost", {
-		group = vim.api.nvim_create_augroup("DotfilesRexClipboard", { clear = true }),
-		desc = "Copy unnamed yanks to the Rex client's clipboard",
-		callback = function()
-			local event = vim.v.event
-			if event.operator == "y" and event.regname == "" then
-				copy(event.regcontents)
-			end
-		end,
-	})
+	and vim.fn.has("clipboard") == 0 then
+	vim.g.clipboard = "osc52"
+	-- has('clipboard') cached the failed probe. Reload with our explicit provider.
+	vim.g.loaded_clipboard_provider = nil
+	vim.cmd("runtime autoload/provider/clipboard.vim")
 end
 
 -- Creating a new comment string after 'o' is annoying, enforce it never happens
