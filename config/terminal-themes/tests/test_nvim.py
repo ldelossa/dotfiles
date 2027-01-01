@@ -262,6 +262,23 @@ for _, suffix in ipairs({'', '-solaris', '-irix', '-nt', '-ibm'}) do
         assert(color(group, 'bg') == c[0], id .. ': ' .. group)
     end
     for i = 0, 15 do assert(vim.g['terminal_color_' .. i] == c[i], id .. ' slot ' .. i) end
+    if suffix == '-solaris' then
+        for group, slot in pairs({
+            makeIdent = 2, makeStatement = 4, makePreCondit = 4, makeTarget = 12,
+            makeSpecial = 6, makeDString = 10, Operator = 4, Special = 14,
+            ['@keyword.import'] = 4, ['@module'] = 6, ['@punctuation.bracket'] = 8,
+            ['@function.macro'] = 2, ['@lsp.type.macro'] = 2, ['@string.escape'] = 10,
+        }) do assert(color(group) == c[slot], id .. ': ' .. group) end
+        for _, group in ipairs({'makeTarget', '@function', '@function.method'}) do
+            assert(vim.api.nvim_get_hl(0, {name = group, link = false}).bold, group)
+        end
+        assert(not vim.api.nvim_get_hl(0, {name = '@function.call', link = false}).bold)
+        for _, group in ipairs({'Comment', '@type.builtin'}) do
+            assert(vim.api.nvim_get_hl(0, {name = group, link = false}).italic, group)
+        end
+    else
+        assert(color('Operator') == c[12] and color('Special') == c[13], id)
+    end
     for group, slot in pairs({
         Comment = 8, Keyword = 4, Function = 12, String = 2, Type = 6, Constant = 3,
         ['@keyword.return'] = 4, ['@function.method.call'] = 12, ['@variable.parameter'] = 11,

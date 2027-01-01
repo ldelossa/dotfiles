@@ -74,6 +74,35 @@ function M.load(name, palette)
 	hi("@property", { fg = c[14] })
 	link("@variable.parameter", { "@lsp.type.parameter" })
 	link("@property", { "@variable.member", "@lsp.type.property" })
+
+	if name ~= "workstation-solaris" then return end
+
+	-- Solaris uses the original blue and greens for syntax, not the pink ANSI slots.
+	hi("Comment", { fg = c[8], italic = true })
+	link("Comment", { "@comment", "@comment.documentation", "makeComment" })
+	link("Keyword", { "PreProc", "Include", "Define", "@keyword.import", "@keyword.directive.define" })
+	hi("Operator", { fg = c[4] })
+	link("Operator", { "@operator", "@punctuation.special" })
+	hi("Delimiter", { fg = c[8] })
+	link("Delimiter", { "@punctuation.delimiter", "@punctuation.bracket" })
+	hi("Special", { fg = c[14] })
+	link("Special", { "@variable.builtin" })
+	hi("Character", { fg = c[10], bold = true })
+	link("Character", { "SpecialChar", "@character", "@string.escape" })
+	link("Type", { "@module", "@lsp.type.namespace" })
+	hi("@type.builtin", { fg = c[6], italic = true })
+	hi("Macro", { fg = c[2], bold = true })
+	link("Macro", { "@function.macro", "@constant.macro", "@lsp.type.macro", "@function.builtin" })
+
+	-- Emphasize definitions without bolding every call site.
+	hi("@function", { fg = c[12], bold = true })
+	link("@function", { "@function.method", "makeTarget", "makeTargetinDefine", "makeImplicit" })
+	link("String", { "makeIdent", "makeConfig" })
+	link("Keyword", { "makeStatement", "makePreCondit", "makeSpecTarget", "makeOverride", "makeExport", "makeDefine" })
+	hi("makeSpecial", { fg = c[6], bold = true })
+	link("makeSpecial", { "makeInclude", "makeNextLine", "makeCmdNextLine" })
+	hi("makeDString", { fg = c[10] })
+	link("makeDString", { "makeSString" })
 end
 
 return M
