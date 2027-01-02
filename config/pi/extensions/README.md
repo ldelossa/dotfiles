@@ -3,6 +3,7 @@
 Run `make link-pi` to install the extensions, then `/reload` in Pi.
 All extensions load in every project through symlinks in `~/.pi/agent/extensions/`.
 
+- [`plan-tools/`](plan-tools/README.md) provides interactive browser prototypes, Markdown handoffs, checklists and initiative progress in ordinary chat.
 - `session-branches.ts` provides named conversation copies and parent navigation.
 - [`edit-last/`](edit-last/README.md) extracts inline questions and comments from the latest assistant response.
 - `clipboard-osc52.ts` also sends Pi's copies through the terminal with OSC 52, so a Pi session shown by Rex from another machine copies to the viewing Mac's clipboard. Set `PI_CLIPBOARD_OSC52=0` to turn it off.

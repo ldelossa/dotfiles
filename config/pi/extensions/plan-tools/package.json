@@ -1,0 +1,7 @@
+{
+  "name": "dotfiles-pi-plan-tools",
+  "private": true,
+  "type": "module",
+  "pi": { "extensions": ["./index.ts"] },
+  "scripts": { "test": "node --test ../../tests/plan-tools.test.mjs" }
+}

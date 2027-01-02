@@ -20,7 +20,7 @@ all: link-configs link-zsh link-gdb-config link-lldb-config link-global-gitignor
 	link-claude-code link-pi link-zed
 	$(MAKE) setup-ssh
 
-.PHONY: all setup-ssh
+.PHONY: all setup-ssh link-pi link-pi-plan-tools
 setup-ssh:
 	bash ./scripts/setup-ssh.sh
 
@@ -80,7 +80,13 @@ link-claude-code:
 	-unlink ~/.claude/CLAUDE.md
 	ln -s $(HOME)/git/dotfiles/config/claude/CLAUDE.md $(HOME)/.claude/CLAUDE.md
 
-link-pi:
+link-pi-plan-tools:
+	mkdir -p "$(HOME)/.pi/agent/extensions" "$(HOME)/.pi/agent/skills"
+	@if [ "$$(readlink "$(HOME)/.pi/agent/extensions/plan-mode")" = "$(CURDIR)/config/pi/extensions/plan-mode" ]; then unlink "$(HOME)/.pi/agent/extensions/plan-mode"; fi
+	ln -sfn "$(CURDIR)/config/pi/extensions/plan-tools" "$(HOME)/.pi/agent/extensions/plan-tools"
+	ln -sfn "$(CURDIR)/config/pi/skills/visual-prototype" "$(HOME)/.pi/agent/skills/visual-prototype"
+
+link-pi: link-pi-plan-tools
 	-unlink ~/.pi/agent/AGENTS.md
 	ln -s $(HOME)/git/dotfiles/config/pi/AGENTS.md $(HOME)/.pi/agent/AGENTS.md
 	-unlink ~/.pi/agent/settings.json
